@@ -466,30 +466,40 @@ async def _ensure_indexes():
             logger.info(f"Backfilled search fields on {res.modified_count} leads")
     except Exception as e:
         logger.warning(f"search-field backfill skipped: {str(e)[:160]}")
-    # One-time (idempotent) backfill: surface captured web-form UTM params (currently stored
-    # under `custom`) as TOP-LEVEL utm_source/utm_medium/utm_campaign fields so they are
-    # filterable, groupable and exportable, and register their values in the catalogs so the
-    # Leads UTM filter dropdowns populate. Only touches leads that carry a custom.utm_* value
-    # and don't yet have the top-level field → a no-op on every later startup.
+    # One-time / idempotent backfill of TOP-LEVEL utm_source/utm_medium/utm_campaign on WEB-form
+    # leads (webhook_id present) so they are filterable/groupable/exportable. Reads the raw payload
+    # (custom) using the SAME broadened key variants as the live webhook, then falls back to the
+    # ads_platform / campaign_name attribution fields. Marked (_utm_v) so it is a no-op on later
+    # startups and re-runs exactly once when the extraction logic is upgraded (v2 = campaign/medium
+    # key variants + attribution fallback).
     try:
         from pymongo import UpdateOne
+        _UTM_V = 2
+        _SRC_KEYS = ("utm_source", "utmsource")
+        _MED_KEYS = ("utm_medium", "utmmedium", "medium", "ads_medium", "lead_medium")
+        _CAM_KEYS = ("utm_campaign", "utmcampaign", "campaign", "campaign_name")
+
+        def _pick(c, keys):
+            for k in keys:
+                v = c.get(k)
+                if v not in (None, ""):
+                    return str(v).strip()
+            return None
+
         ops = []
         seen = {"utm_source": set(), "utm_medium": set(), "utm_campaign": set()}
         n = 0
         cursor = db.leads.find(
-            {"utm_source": {"$exists": False},
-             "$or": [{"custom.utm_source": {"$exists": True}},
-                     {"custom.utm_medium": {"$exists": True}},
-                     {"custom.utm_campaign": {"$exists": True}}]},
-            {"_id": 0, "id": 1, "custom": 1},
+            {"webhook_id": {"$exists": True}, "_utm_v": {"$ne": _UTM_V}},
+            {"_id": 0, "id": 1, "custom": 1, "ads_platform": 1, "campaign_name": 1},
         )
         async for l in cursor:
             c = l.get("custom") or {}
-            us = (c.get("utm_source") or None)
-            um = (c.get("utm_medium") or None)
-            uc = (c.get("utm_campaign") or None)
-            ops.append(UpdateOne({"id": l["id"]},
-                                 {"$set": {"utm_source": us, "utm_medium": um, "utm_campaign": uc}}))
+            us = _pick(c, _SRC_KEYS) or (l.get("ads_platform") or None)
+            um = _pick(c, _MED_KEYS)
+            uc = _pick(c, _CAM_KEYS) or (l.get("campaign_name") or None)
+            ops.append(UpdateOne({"id": l["id"]}, {"$set": {
+                "utm_source": us, "utm_medium": um, "utm_campaign": uc, "_utm_v": _UTM_V}}))
             if us:
                 seen["utm_source"].add(us)
             if um:
@@ -504,7 +514,7 @@ async def _ensure_indexes():
             for v in list(vals)[:500]:
                 await ensure_catalog(ctype, v)
         if n:
-            logger.info(f"Backfilled top-level UTM fields on {n} leads")
+            logger.info(f"Backfilled/refreshed top-level UTM fields on {n} web leads")
     except Exception as e:
         logger.warning(f"utm backfill skipped: {str(e)[:160]}")
     # Case 1 — backfill wa_channels.owner_id from the assigned caller of the matching lead

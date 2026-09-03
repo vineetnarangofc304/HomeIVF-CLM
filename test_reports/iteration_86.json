@@ -1,0 +1,45 @@
+{
+  "summary": "Independently verified the UTM follow-up bug fix (broadened webhook FIELD_ALIASES + mirror fallback + backfill v2). Backend: 12/12 new pytest cases in /app/backend/tests/test_iter86_utm_key_variants.py pass and the full iter85 suite (15/15) still passes. Confirmed (a) production-shaped payload {utm_source:'google', campaign:'homeivf', medium:'lead form hindi'} -> top-level utm_source=google, utm_medium='lead form hindi', utm_campaign=homeivf with source_lead stays 'Website'; (b) other alias variants ads_medium/lead_medium and campaign_name/utmcampaign also captured; (c) mirror fallback {platform:'meta', campaign:'diwali2026'} (no utm_* keys) -> utm_source=meta, utm_campaign=diwali2026, utm_medium=null, ads_platform/campaign_name also set; (d) verbatim utm_* keys regression OK; (e) GET /api/leads?utm_campaign=homeivf / ?utm_medium=lead%20form%20hindi / ?utm_source=google (active=all) return only matching leads; (f) new values auto-registered in utm_* catalogs; (g) backfill v2 log 'Backfilled/refreshed top-level UTM fields on 21 web leads' present in backend.err.log, all 29 webhook_id leads now carry marker _utm_v=2 and ZERO web-form leads have campaign_name set with utm_campaign empty. Main agent's leads 500241/500242/500243 verified via API exactly as reported. Frontend (unchanged from iter85) verified live: filter-utm-source/medium/campaign selects render, dropdowns now contain the newly captured values (google, 'lead form hindi', diwali2026, homeivf), selecting UTM Campaign=homeivf yields 8 rows + removable chip + URL param, adding UTM Medium works, and Lead detail #500241 Attribution card shows SOURCE=Website + UTM SOURCE=google / UTM MEDIUM=lead form hindi / UTM CAMPAIGN=homeivf (#500242 shows meta/diwali2026). No console errors besides the expected pre-login 401.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/leads/{id}", "issue": "Internal backfill marker `_utm_v: 2` is returned in the lead-detail JSON (detail projection only excludes _id). Harmless but leaks an implementation field to the client; add it to the projection exclusion."},
+      {"endpoint": "startup _ensure_indexes() UTM backfill v2", "issue": "The live webhook insert does NOT set `_utm_v`, so every lead created by the webhook is re-processed by the backfill on the next backend restart and its top-level utm_source/utm_medium/utm_campaign are RECOMPUTED from the raw payload. Since utm_* are in EDITABLE_FIELDS, a manual UTM correction made by a user on a web-form lead will be silently reverted on the next restart. Fix: set `_utm_v: 2` in the webhook doc (or skip leads with a manual-edit marker)."},
+      {"endpoint": "startup UTM backfill scope", "issue": "Backfill only touches leads with webhook_id. 4 Odoo/ads-synced leads (133223, 133224, 133225, 133226) have ads_platform+campaign_name set but utm_source/utm_medium/utm_campaign still null, so they are invisible to the new UTM filters. Confirm this scoping is intended (probably by design for 'web-form leads only')."},
+      {"endpoint": "DELETE /api/leads/{id}", "issue": "Endpoint does not exist (404). The iter85 cleanup fixture silently no-op'd, which is why TEST_ leads from the previous iteration were still in the preview DB. Test cleanup now purges directly from Mongo."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Leads toolbar", "issues": ["Repeat of iter85: UTM Source/Medium dropdowns are still polluted with legacy seeded catalog names (Craigslist, Glassdoor, Monster, Newsletter, LinkedIn, Banner, Phone, Television...) that never occur as real utm values; UTM Campaign dropdown lists raw Meta campaign IDs (120228782167280282...). Consider building the UTM option lists from observed lead values only."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter86_utm_key_variants.py", "/app/backend/tests/test_iter85_utm_fields.py", "/app/test_reports/pytest/iter86.xml"],
+  "action_items": [
+    "Set `_utm_v: 2` on the doc inserted by POST /api/webhook/lead/{token} so the startup backfill never re-processes (and never reverts manual UTM edits on) live web leads.",
+    "Exclude `_utm_v` from the lead-detail API projection.",
+    "Optional: decide whether Odoo/ads-synced leads (no webhook_id) with ads_platform/campaign_name should also be mirrored into utm_* (4 such leads in preview).",
+    "Optional (repeat): trim legacy seeded values from the utm_source/utm_medium catalogs."
+  ],
+  "critical_code_review_comments": [
+    "webhooks.py FIELD_ALIASES now maps `campaign` to BOTH campaign_name and utm_campaign, and `platform`/`utm_source` to ads_platform — so the Attribution card intentionally duplicates values (ADS PLATFORM=meta above UTM SOURCE=meta). Confirmed working but still visually redundant for users.",
+    "Backfill v2 is idempotent per-marker, not per-value: it unconditionally $sets utm_source/medium/campaign (including to null) for any webhook lead lacking the marker — combined with the missing marker on new webhook leads this is the overwrite risk flagged above.",
+    "utm_source/utm_medium/utm_campaign filters remain unindexed exact-match; fast on the 120k preview but add an index if these filters become common."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter86_utm_key_variants.py",
+    "/app/scripts/check_utm_backfill.py",
+    "/app/scripts/check_leads_api.py",
+    "/app/scripts/purge_iter86_test_leads.py",
+    "/app/scripts/purge_iter86_orphans.py"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Created 5 webhook leads (TEST_UTM86 Prod Shape / Alias x2 / Mirror / Verbatim). All hard-deleted from Mongo along with their chatter messages after the run; also purged the stale iter85 lead 500240 (TEST_UTM Ingest) and 24 orphan messages. Leads 500241/500242/500243 (main agent's) were left untouched.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "admin@homeivf.com / HomeIVF@2026",
+  "context_for_next_testing_agent": "UTM regression suites: /app/backend/tests/test_iter86_utm_key_variants.py (key-variant + mirror + backfill v2) and /app/backend/tests/test_iter85_utm_fields.py. Notes: leads list filter param is `source_lead` (NOT `source` — an unknown `source` param is silently ignored and returns all leads, which caused one initial false failure); there is NO DELETE /api/leads/{id}, so purge test leads directly via Mongo (db.leads + db.messages); leads use native <select> filters so use page.select_option on [data-testid=filter-utm-source|medium|campaign]; frontend routes are /leads and /leads/{id} on REACT_APP_BACKEND_URL; list total = -1 rendered 'Many' is by design.",
+  "rca_of_the_issue": "Original defect (utm_medium/utm_campaign empty) is fixed: FIELD_ALIASES now include medium/ads_medium/lead_medium and campaign/campaign_name, plus a mirror from ads_platform/campaign_name, all confirmed by live webhook POSTs. Remaining risk found by code review + DB inspection: the webhook insert omits the `_utm_v` marker that the backfill uses as its idempotency guard, so freshly captured web leads are re-derived from the raw payload on every backend restart, which can revert manual UTM edits."
+}

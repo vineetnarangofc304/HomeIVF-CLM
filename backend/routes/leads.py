@@ -380,7 +380,7 @@ async def group_counts(
 
 @router.get("/{lead_id}")
 async def get_lead(lead_id: int, user: dict = Depends(get_current_user)):
-    lead = await db.leads.find_one({"id": lead_id}, {"_id": 0}, max_time_ms=5000)
+    lead = await db.leads.find_one({"id": lead_id}, {"_id": 0, "_utm_v": 0}, max_time_ms=5000)
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
     return lead

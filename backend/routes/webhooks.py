@@ -29,8 +29,8 @@ FIELD_ALIASES = {
     "ads_campaign_name": ["ads_campaign_name", "adset_name"],
     "source_lead": ["source_lead", "source", "lead_source", "source_name"],
     "utm_source": ["utm_source", "utmsource"],
-    "utm_medium": ["utm_medium", "utmmedium"],
-    "utm_campaign": ["utm_campaign", "utmcampaign"],
+    "utm_medium": ["utm_medium", "utmmedium", "medium", "ads_medium", "lead_medium"],
+    "utm_campaign": ["utm_campaign", "utmcampaign", "campaign", "campaign_name"],
     "conversion_page": ["conversion_page", "page_url", "pageurl", "page", "page_name", "pagename",
                         "form_name", "formname", "form", "landing_page", "landing_page_url",
                         "source_url", "sourceurl", "referrer", "referer", "current_url", "url"],
@@ -66,6 +66,14 @@ async def webhook_lead(token: str, request: Request):
             if a in lower and lower[a] not in (None, ""):
                 extras[d["key"]] = str(lower[a]).strip()
                 break
+
+    # Fallback so the dedicated utm_* fields are populated no matter which key variant the site
+    # used: mirror source/campaign from the ads_platform / campaign_name attribution fields when
+    # a utm_* key wasn't sent verbatim (e.g. the form posts `platform` / `campaign`).
+    if not data.get("utm_source") and data.get("ads_platform"):
+        data["utm_source"] = data["ads_platform"]
+    if not data.get("utm_campaign") and data.get("campaign_name"):
+        data["utm_campaign"] = data["campaign_name"]
 
     now = now_utc_str()
     phone_digits = re.sub(r"\D", "", data.get("phone") or "")[-10:]
@@ -120,7 +128,7 @@ async def webhook_lead(token: str, request: Request):
         "user_id": user_id,
         "original_user_id": user_id,
         "create_date": now, "create_date_ist": to_ist_str(now), "write_date": now,
-        "custom": extras, "webhook_id": hook["id"],
+        "custom": extras, "webhook_id": hook["id"], "_utm_v": 2,
         "phone_digits": phone_digits,
         "is_duplicate": dup["is_duplicate"], "duplicate_of": dup["duplicate_of"],
         **{k: v for k, v in data.items() if k not in ("name", "source_lead")},
