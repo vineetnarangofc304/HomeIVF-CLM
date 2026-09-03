@@ -406,14 +406,8 @@ export default function LeadDetail() {
               ["source_lead", "Source"], ["ads_platform", "Ads Platform"], ["campaign_name", "Campaign"],
               ["ads_campaign_name", "Ads Campaign"], ["ads_name", "Ad Name"],
               ["conversion_page", "Conversion Page"],
-              ["source_id", "UTM Source", "select"], ["medium_id", "UTM Medium", "select"],
-              ["campaign_id", "UTM Campaign", "select"],
-            ]}
-            selects={{
-              source_id: (catalogs?.utm_source || []).map((s) => s.name),
-              medium_id: (catalogs?.utm_medium || []).map((s) => s.name),
-              campaign_id: (catalogs?.utm_campaign || []).map((s) => s.name),
-            }} />
+              ["utm_source", "UTM Source"], ["utm_medium", "UTM Medium"], ["utm_campaign", "UTM Campaign"],
+            ]} />
 
           {/* Additional imported fields with proper labels */}
           {lead.custom && Object.keys(lead.custom).length > 0 && (

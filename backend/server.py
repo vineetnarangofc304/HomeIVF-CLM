@@ -466,6 +466,47 @@ async def _ensure_indexes():
             logger.info(f"Backfilled search fields on {res.modified_count} leads")
     except Exception as e:
         logger.warning(f"search-field backfill skipped: {str(e)[:160]}")
+    # One-time (idempotent) backfill: surface captured web-form UTM params (currently stored
+    # under `custom`) as TOP-LEVEL utm_source/utm_medium/utm_campaign fields so they are
+    # filterable, groupable and exportable, and register their values in the catalogs so the
+    # Leads UTM filter dropdowns populate. Only touches leads that carry a custom.utm_* value
+    # and don't yet have the top-level field → a no-op on every later startup.
+    try:
+        from pymongo import UpdateOne
+        ops = []
+        seen = {"utm_source": set(), "utm_medium": set(), "utm_campaign": set()}
+        n = 0
+        cursor = db.leads.find(
+            {"utm_source": {"$exists": False},
+             "$or": [{"custom.utm_source": {"$exists": True}},
+                     {"custom.utm_medium": {"$exists": True}},
+                     {"custom.utm_campaign": {"$exists": True}}]},
+            {"_id": 0, "id": 1, "custom": 1},
+        )
+        async for l in cursor:
+            c = l.get("custom") or {}
+            us = (c.get("utm_source") or None)
+            um = (c.get("utm_medium") or None)
+            uc = (c.get("utm_campaign") or None)
+            ops.append(UpdateOne({"id": l["id"]},
+                                 {"$set": {"utm_source": us, "utm_medium": um, "utm_campaign": uc}}))
+            if us:
+                seen["utm_source"].add(us)
+            if um:
+                seen["utm_medium"].add(um)
+            if uc:
+                seen["utm_campaign"].add(uc)
+            if len(ops) >= 1000:
+                await db.leads.bulk_write(ops, ordered=False); n += len(ops); ops = []
+        if ops:
+            await db.leads.bulk_write(ops, ordered=False); n += len(ops)
+        for ctype, vals in seen.items():
+            for v in list(vals)[:500]:
+                await ensure_catalog(ctype, v)
+        if n:
+            logger.info(f"Backfilled top-level UTM fields on {n} leads")
+    except Exception as e:
+        logger.warning(f"utm backfill skipped: {str(e)[:160]}")
     # Case 1 — backfill wa_channels.owner_id from the assigned caller of the matching lead
     # (by phone number). Idempotent: only channels still missing owner_id. New channels get
     # it at creation and lead reassignment keeps it in sync going forward.

@@ -1,0 +1,24 @@
+{
+  "summary": "Independently verified the Option C UTM feature end-to-end. Backend: 15/15 pytest cases pass (/app/backend/tests/test_iter85_utm_fields.py) covering web-webhook ingestion (top-level utm_source/utm_medium/utm_campaign populated, source_lead stays 'Website'), catalog registration of the utm values, exact-match filtering on GET /api/leads for each utm field (incl. combined with source & q, and empty result for unknown value), group_counts for all three utm fields, PATCH persistence of utm fields, and list/pagination regression. Confirmed the one-time backfill ran ('Backfilled top-level UTM fields on 1 leads') and that leads 500239/500238 both have source_lead='Website' + utm_source=meta / utm_medium='lead form hindi' / utm_campaign='homeivf'. Frontend: the three new toolbar filters (filter-utm-source/medium/campaign) render, are populated from catalogs, and filtering by UTM Source=meta (and +UTM Medium='lead form hindi') correctly narrows the list to the 3 UTM leads with URL params reflected and removable filter chips; Columns picker enables UTM Source/Medium/Campaign columns which render the correct values; Group by: UTM Source/Medium/Campaign works (meta=3, Undefined=1,20,050); Lead detail (#500239) Attribution card shows SOURCE=Website plus UTM SOURCE/MEDIUM/CAMPAIGN with real values and the legacy empty source_id/medium_id/campaign_id selects are gone; Source/Lead Stage filters and pagination unaffected. No blocking issues found.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Leads toolbar", "issues": ["UTM Source dropdown is polluted with legacy/seeded catalog names that never occur as real utm_source values (Craigslist, Glassdoor, Monster, Newsletter, LinkedIn, Referral, Search engine, X); same for UTM Medium (Banner, Television, Phone...). Consider seeding utm_* catalogs only from observed lead values.", "Toolbar now wraps to 3 rows at 1920px with 13 controls; consider a collapsible 'More filters' panel."]},
+      {"screen": "Leads grouped view (group by UTM Source)", "issues": ["Null bucket label reads 'Undefined'; friendlier '— (no UTM)' would read better."]},
+      {"screen": "Lead detail Attribution card", "issues": ["Informational: webhook FIELD_ALIASES also copies utm_source->ads_platform and utm_campaign->campaign_name, so ADS PLATFORM=meta and CAMPAIGN=homeivf are duplicated above the UTM rows. Intentional? It may confuse users."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter85_utm_fields.py", "/app/test_reports/pytest/iter85.xml"],
+  "action_items": ["Optional cleanup only: trim legacy seeded values from utm_source/utm_medium catalogs so the new filter dropdowns show only real UTM values.", "Optional: decide whether duplicating utm_source/utm_campaign into ads_platform/campaign_name on webhook ingest is still desired."],
+  "critical_code_review_comments": ["Filtering on utm_source/utm_medium/utm_campaign is exact-match with no index; on the ~120k-lead preview it was fast (<1s) but consider indexes if UTM filters become common with large result sets.", "Backfill in _ensure_indexes() is idempotent (guarded by utm_source $exists:false) — verified it ran once and did not re-run on later reloads."],
+  "updated_files": ["/app/backend/tests/test_iter85_utm_fields.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Created one webhook lead 'TEST_UTM Ingest' (phone 9812300085) via POST /api/webhook/lead/{token}; deleted in module teardown (delete may be soft). Catalog entries meta / lead form hindi / homeivf were already present.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "admin@homeivf.com / HomeIVF@2026",
+  "context_for_next_testing_agent": "Reusable UTM regression suite at /app/backend/tests/test_iter85_utm_fields.py (uses conftest admin_client; note PATCH /api/leads/{id} requires body {\"updates\": {...}} and /api/leads/group_counts returns a plain LIST). Frontend testids: filter-utm-source/medium/campaign, group-by-select, columns-button. Column visibility is stored in localStorage 'leadsColumns' so a fresh Playwright context always starts with UTM columns hidden — that is not a bug. List 'total' = -1 rendered as 'Many' is by design.",
+  "rca_of_the_issue": "No product defect found. Two initial test failures were test-side only (group_counts returns a list not an object; PATCH expects {updates:{}}) and were fixed in the test file."
+}

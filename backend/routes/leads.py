@@ -26,6 +26,7 @@ LIST_PROJECTION = {
     "source_lead": 1, "campaign_name": 1, "ads_platform": 1, "priority": 1, "active": 1,
     "probability": 1, "appointment_date": 1, "lost_reason_id": 1, "is_duplicate": 1, "duplicate_of": 1,
     "ozonetel_lead": 1, "in_pipeline": 1, "conversion_page": 1,
+    "utm_source": 1, "utm_medium": 1, "utm_campaign": 1,
 }
 
 EDITABLE_FIELDS = {
@@ -37,6 +38,7 @@ EDITABLE_FIELDS = {
     "spouse_name", "spouse_age", "spouse_alternate_no", "query", "remark", "pre_conditions",
     "doctor_name", "lost_reason_id", "custom", "conversion_page",
     "source_id", "medium_id", "campaign_id",
+    "utm_source", "utm_medium", "utm_campaign",
 }
 
 TRACKED = ["stage_id", "lead_stage", "user_id", "tags", "follow_up_date", "follow_up_tag", "lost_reason_id",
@@ -58,6 +60,7 @@ def build_query(
     source_lead=None, campaign_name=None, ads_platform=None, city=None, state_name=None,
     active="true", date_from=None, date_to=None, follow_up=None, priority=None,
     follow_up_tag=None, lost_reason_id=None, bucket=None, duplicate=None, scope=None,
+    utm_source=None, utm_medium=None, utm_campaign=None,
     current_user=None,
 ):
     q = {}
@@ -123,6 +126,12 @@ def build_query(
         q["campaign_name"] = {"$regex": re.escape(campaign_name), "$options": "i"}
     if ads_platform:
         q["ads_platform"] = {"$regex": re.escape(ads_platform), "$options": "i"}
+    if utm_source:
+        q["utm_source"] = utm_source
+    if utm_medium:
+        q["utm_medium"] = utm_medium
+    if utm_campaign:
+        q["utm_campaign"] = utm_campaign
     if city:
         q["city"] = {"$regex": re.escape(city), "$options": "i"}
     if state_name:
@@ -182,6 +191,8 @@ def query_params_dep(
     follow_up_tag: Optional[str] = None, lost_reason_id: Optional[str] = None,
     bucket: Optional[str] = None, duplicate: Optional[str] = None,
     scope: Optional[str] = None,
+    utm_source: Optional[str] = None, utm_medium: Optional[str] = None,
+    utm_campaign: Optional[str] = None,
 ):
     return dict(
         search=search, stage_id=stage_id, lead_stage=lead_stage, tags=tags, user_id=user_id,
@@ -189,6 +200,7 @@ def query_params_dep(
         city=city, state_name=state_name, active=active, date_from=date_from, date_to=date_to,
         follow_up=follow_up, priority=priority, follow_up_tag=follow_up_tag, lost_reason_id=lost_reason_id,
         bucket=bucket, duplicate=duplicate, scope=scope,
+        utm_source=utm_source, utm_medium=utm_medium, utm_campaign=utm_campaign,
     )
 
 
@@ -336,6 +348,7 @@ GROUP_FIELDS = {
     "user_id": "$user_id", "lead_stage": "$lead_stage", "stage_id": "$stage_id",
     "source_lead": "$source_lead", "follow_up_tag": "$follow_up_tag",
     "ads_platform": "$ads_platform", "campaign_name": "$campaign_name",
+    "utm_source": "$utm_source", "utm_medium": "$utm_medium", "utm_campaign": "$utm_campaign",
     "city": "$city", "state_name": "$state_name", "priority": "$priority",
     "lost_reason_id": "$lost_reason_id",
     "create_date:day": {"$substrCP": ["$create_date_ist", 0, 10]},

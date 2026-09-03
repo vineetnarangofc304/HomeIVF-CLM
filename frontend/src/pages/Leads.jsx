@@ -18,6 +18,9 @@ const FILTER_DEFS = [
   { key: "date_to", label: "To" },
   { key: "campaign_name", label: "Campaign" },
   { key: "ads_platform", label: "Ads Platform" },
+  { key: "utm_source", label: "UTM Source" },
+  { key: "utm_medium", label: "UTM Medium" },
+  { key: "utm_campaign", label: "UTM Campaign" },
   { key: "state_name", label: "State" },
   { key: "city", label: "City" },
   { key: "lost_reason_id", label: "Lost Reason" },
@@ -29,6 +32,7 @@ const GROUP_OPTIONS = [
   ["source_lead", "Source"], ["follow_up_tag", "Follow-up Tag"], ["create_date:day", "Created Day"],
   ["create_date:month", "Created Month"], ["state_name", "State"], ["city", "City"],
   ["ads_platform", "Ads Platform"], ["campaign_name", "Campaign"],
+  ["utm_source", "UTM Source"], ["utm_medium", "UTM Medium"], ["utm_campaign", "UTM Campaign"],
 ];
 
 const ALL_COLUMNS = [
@@ -43,6 +47,9 @@ const ALL_COLUMNS = [
   { key: "create_date", label: "Created", sort: "create_date" },
   { key: "campaign_name", label: "Campaign" },
   { key: "ads_platform", label: "Ads Platform" },
+  { key: "utm_source", label: "UTM Source" },
+  { key: "utm_medium", label: "UTM Medium" },
+  { key: "utm_campaign", label: "UTM Campaign" },
   { key: "email_from", label: "Email" },
   { key: "city", label: "City" },
   { key: "state_name", label: "State" },
@@ -108,7 +115,7 @@ export default function Leads() {
   const filterParams = useMemo(() => {
     const obj = {};
     ["search", "lead_stage", "tags", "user_id", "source_lead", "follow_up", "active", "date_from", "date_to",
-      "stage_id", "follow_up_tag", "campaign_name", "ads_platform", "state_name", "city", "lost_reason_id", "duplicate", "scope"].forEach((k) => {
+      "stage_id", "follow_up_tag", "campaign_name", "ads_platform", "utm_source", "utm_medium", "utm_campaign", "state_name", "city", "lost_reason_id", "duplicate", "scope"].forEach((k) => {
       const v = params.get(k);
       if (v) obj[k] = v;
     });
@@ -320,6 +327,18 @@ export default function Leads() {
           <select data-testid="filter-source" className="hivf-select" value={params.get("source_lead") || ""} onChange={(e) => setParam("source_lead", e.target.value)}>
             <option value="">Source: All</option>
             {(catalogs?.source_lead || []).map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+          </select>
+          <select data-testid="filter-utm-source" className="hivf-select" value={params.get("utm_source") || ""} onChange={(e) => setParam("utm_source", e.target.value)}>
+            <option value="">UTM Source: All</option>
+            {(catalogs?.utm_source || []).map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+          </select>
+          <select data-testid="filter-utm-medium" className="hivf-select" value={params.get("utm_medium") || ""} onChange={(e) => setParam("utm_medium", e.target.value)}>
+            <option value="">UTM Medium: All</option>
+            {(catalogs?.utm_medium || []).map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+          </select>
+          <select data-testid="filter-utm-campaign" className="hivf-select" value={params.get("utm_campaign") || ""} onChange={(e) => setParam("utm_campaign", e.target.value)}>
+            <option value="">UTM Campaign: All</option>
+            {(catalogs?.utm_campaign || []).map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
           </select>
           <select data-testid="filter-followup" className="hivf-select" value={params.get("follow_up") || ""} onChange={(e) => setParam("follow_up", e.target.value)}>
             <option value="">Follow-up: Any</option>

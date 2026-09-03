@@ -28,6 +28,9 @@ FIELD_ALIASES = {
     "ads_name": ["ads_name", "ad_name"],
     "ads_campaign_name": ["ads_campaign_name", "adset_name"],
     "source_lead": ["source_lead", "source", "lead_source", "source_name"],
+    "utm_source": ["utm_source", "utmsource"],
+    "utm_medium": ["utm_medium", "utmmedium"],
+    "utm_campaign": ["utm_campaign", "utmcampaign"],
     "conversion_page": ["conversion_page", "page_url", "pageurl", "page", "page_name", "pagename",
                         "form_name", "formname", "form", "landing_page", "landing_page_url",
                         "source_url", "sourceurl", "referrer", "referer", "current_url", "url"],
@@ -128,10 +131,15 @@ async def webhook_lead(token: str, request: Request):
     if queue_it:
         await queue_lead_for_assignment(lid)
     await db.webhooks.update_one({"id": hook["id"]}, {"$inc": {"hits": 1}})
-    # Register the lead's source in the catalog so it shows in the Source dropdown/filters
-    # (e.g. "Website AI Agent" arriving from the site's API). Idempotent get-or-create.
+    # Register the lead's source + UTM values in the catalog so they show in the Source / UTM
+    # dropdown filters (e.g. "Website AI Agent", or utm_source "meta"). Idempotent get-or-create.
+    _changed = False
     if doc.get("source_lead"):
-        await ensure_catalog("source_lead", doc["source_lead"])
+        await ensure_catalog("source_lead", doc["source_lead"]); _changed = True
+    for _ctype in ("utm_source", "utm_medium", "utm_campaign"):
+        if doc.get(_ctype):
+            await ensure_catalog(_ctype, doc[_ctype]); _changed = True
+    if _changed:
         bust_catalogs()
     await log_message(lid, f"Lead captured via webhook '{hook['name']}'")
     if dup["is_duplicate"]:
