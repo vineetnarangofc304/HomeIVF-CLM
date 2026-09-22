@@ -119,12 +119,18 @@ async def webhook_lead(token: str, request: Request):
             user_id = await pick_any_caller(prefer)
             queue_it = user_id is None
 
+    # Canonical source: reuse the catalog's existing casing (ensure_catalog matches
+    # case-insensitively) so "website"/"Website" never split into two separate sources.
+    src_raw = data.get("source_lead") or hook.get("source_default") or "website"
+    _src_cat = await ensure_catalog("source_lead", src_raw)
+    source_lead = _src_cat.get("name") or src_raw
+
     doc = {
         "id": lid, "active": True, "stage_id": 1, "type": "lead", "priority": "0",
         "name": data.get("name") or data.get("contact_name") or data.get("phone") or "Web Lead",
         "tags": hook.get("tag_ids") or [],
         "lead_stage": hook.get("lead_stage_default"),
-        "source_lead": data.get("source_lead") or hook.get("source_default") or "website",
+        "source_lead": source_lead,
         "user_id": user_id,
         "original_user_id": user_id,
         "create_date": now, "create_date_ist": to_ist_str(now), "write_date": now,

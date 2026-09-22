@@ -114,7 +114,7 @@ def build_query(
     elif user_id:
         q["user_id"] = int(user_id)
     if source_lead:
-        q["source_lead"] = source_lead
+        q["source_lead"] = {"$regex": f"^{re.escape(source_lead)}$", "$options": "i"}
     if follow_up_tag:
         q["follow_up_tag"] = follow_up_tag
     if lost_reason_id:

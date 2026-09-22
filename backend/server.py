@@ -517,6 +517,32 @@ async def _ensure_indexes():
             logger.info(f"Backfilled/refreshed top-level UTM fields on {n} web leads")
     except Exception as e:
         logger.warning(f"utm backfill skipped: {str(e)[:160]}")
+    # One-time: normalize lead.source_lead casing to the canonical catalog name so case-variant
+    # duplicates ("website" vs "Website") collapse into ONE source for the filter/grouping.
+    # Guarded by a settings flag so it runs exactly once (new leads already store canonical).
+    try:
+        if not await db.settings.find_one({"key": "source_norm_v1"}):
+            cats = await db.catalogs.find({"type": "source_lead"}, {"_id": 0, "name": 1}).to_list(1000)
+            canon = {}
+            for c in cats:
+                nm = c.get("name")
+                if nm:
+                    canon.setdefault(nm.lower(), nm)
+            total = 0
+            for v in await db.leads.distinct("source_lead"):
+                if not v:
+                    continue
+                target = canon.get(str(v).lower())
+                if target and target != v:
+                    r = await db.leads.update_many({"source_lead": v}, {"$set": {"source_lead": target}})
+                    total += r.modified_count
+                    logger.info(f"Normalized source '{v}' -> '{target}' on {r.modified_count} leads")
+            await db.settings.update_one({"key": "source_norm_v1"},
+                                         {"$set": {"key": "source_norm_v1", "done": True}}, upsert=True)
+            if total:
+                logger.info(f"source_lead casing normalization complete: {total} leads")
+    except Exception as e:
+        logger.warning(f"source normalize skipped: {str(e)[:160]}")
     # Case 1 — backfill wa_channels.owner_id from the assigned caller of the matching lead
     # (by phone number). Idempotent: only channels still missing owner_id. New channels get
     # it at creation and lead reassignment keeps it in sync going forward.
