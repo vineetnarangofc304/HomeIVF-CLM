@@ -373,6 +373,78 @@ async def _compute_dashboard(date_from: str = None, date_to: str = None, user: d
     return out
 
 
+_srcconv_cache: dict = {}
+_SRCCONV_TTL = 45
+
+
+@router.get("/source-conversion")
+async def source_conversion(date_from: str = None, date_to: str = None,
+                            user: dict = Depends(get_current_user)):
+    """Website-vs-Meta-vs-Ozonetel (and UTM) conversion breakdown for the Dashboard.
+    One $facet scan on the analytics pool → by source_lead, utm_source, utm_campaign, each
+    with leads / converted (lead_stage == 'Converted') / rate. Caller-scoped, 45s cache."""
+    scope = user["id"] if user.get("role") == "caller" else "all"
+    ck = f"{scope}:{date_from or '-'}:{date_to or '-'}:{today_ist()}"
+    hit = _srcconv_cache.get(ck)
+    if hit and time.time() - hit[0] < _SRCCONV_TTL:
+        return hit[1]
+
+    base = {"active": True}
+    if user.get("role") == "caller":
+        base["user_id"] = user["id"]
+    match = dict(base)
+    if date_from or date_to:
+        rng = {}
+        if date_from:
+            rng["$gte"] = date_from
+        if date_to:
+            rng["$lte"] = date_to + " 23:59:59"
+        match["create_date_ist"] = rng
+
+    conv = {"$sum": {"$cond": [{"$eq": ["$lead_stage", "Converted"]}, 1, 0]}}
+    res = await db.leads.aggregate([
+        {"$match": match},
+        {"$facet": {
+            "by_source": [
+                {"$group": {"_id": "$source_lead", "leads": {"$sum": 1}, "converted": conv}},
+                {"$sort": {"leads": -1}}, {"$limit": 30},
+            ],
+            "by_utm_source": [
+                {"$match": {"utm_source": {"$nin": [None, ""]}}},
+                {"$group": {"_id": "$utm_source", "leads": {"$sum": 1}, "converted": conv}},
+                {"$sort": {"leads": -1}}, {"$limit": 20},
+            ],
+            "by_utm_campaign": [
+                {"$match": {"utm_campaign": {"$nin": [None, ""]}}},
+                {"$group": {"_id": "$utm_campaign", "leads": {"$sum": 1}, "converted": conv}},
+                {"$sort": {"leads": -1}}, {"$limit": 20},
+            ],
+        }},
+    ], allowDiskUse=True, maxTimeMS=20000).to_list(1)
+    res = res[0] if res else {}
+
+    def fmt(rows, null_label):
+        out = []
+        for r in rows:
+            key = r.get("_id")
+            name = null_label if key in (None, False, "") else str(key)
+            leads = r.get("leads", 0)
+            cvt = r.get("converted", 0)
+            out.append({"name": name, "leads": leads, "converted": cvt,
+                        "rate": round(cvt / leads * 100, 1) if leads else 0.0})
+        return out
+
+    result = {
+        "by_source": fmt(res.get("by_source", []), "Unknown"),
+        "by_utm_source": fmt(res.get("by_utm_source", []), "—"),
+        "by_utm_campaign": fmt(res.get("by_utm_campaign", []), "—"),
+    }
+    if len(_srcconv_cache) > 500:
+        _srcconv_cache.clear()
+    _srcconv_cache[ck] = (time.time(), result)
+    return result
+
+
 # --- KPI Performance Overview ("Lead Pulse") ---------------------------------
 # Month-aware per-disposition FTD / MTD / YTD report matching the approved design.
 # All 4 stages + their full fixed disposition list are ALWAYS returned (zero rows

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Link } from "react-router-dom";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
-import { UsersThree, TrendUp, ClockCountdown, Warning, Trophy, Tag } from "@phosphor-icons/react";
+import { UsersThree, TrendUp, ClockCountdown, Warning, Trophy, Tag, Broadcast } from "@phosphor-icons/react";
 import { API, leadsUrl, apiErr } from "../lib/api";
 import { toast } from "sonner";
 import { StageBadge } from "../components/Bits";
@@ -50,9 +50,50 @@ function PanelSkeleton({ rows = 5, className = "" }) {
   );
 }
 
+function ConvTable({ title, icon: Icon, rows, testid, onRowClick, nameLabel = "Source", tone = "blue" }) {
+  const accent = tone === "violet" ? "text-[#8B5CF6]" : tone === "green" ? "text-emerald-600" : "text-[#357ABD]";
+  return (
+    <div className="hivf-card p-5" data-testid={testid}>
+      <div className="flex items-center gap-2">
+        {Icon && <Icon size={18} weight="duotone" className={accent} />}
+        <h3 className="font-display text-base font-bold text-slate-800">{title}</h3>
+      </div>
+      {(!rows || rows.length === 0) ? (
+        <p className="mt-8 text-center text-sm text-slate-400" data-testid={`${testid}-empty`}>No data in this range</p>
+      ) : (
+        <table className="mt-3 w-full text-sm">
+          <thead>
+            <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wider text-slate-400">
+              <th className="py-2">{nameLabel}</th>
+              <th className="py-2 text-right">Leads</th>
+              <th className="py-2 text-right">Conv.</th>
+              <th className="py-2 text-right">Rate</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} data-testid={`${testid}-row-${i}`}
+                onClick={() => onRowClick && onRowClick(r)}
+                className="cursor-pointer border-b border-slate-50 last:border-0 transition-colors hover:bg-[#4A90E2]/5">
+                <td className="max-w-[180px] truncate py-2 font-semibold text-slate-700" title={r.name}>{r.name}</td>
+                <td className="py-2 text-right text-slate-600">{r.leads.toLocaleString("en-IN")}</td>
+                <td className="py-2 text-right font-bold text-emerald-600">{r.converted.toLocaleString("en-IN")}</td>
+                <td className="py-2 text-right">
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-600">{r.rate}%</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const [kpis, setKpis] = useState(null);
   const [panels, setPanels] = useState(null);
+  const [srcConv, setSrcConv] = useState(null);
   const [range, setRange] = useState({ from: "", to: "" });
   const navigate = useNavigate();
 
@@ -62,7 +103,8 @@ export default function Dashboard() {
     if (range.to) params.date_to = range.to;
     setKpis(null);
     setPanels(null);
-    // Fetch the two sections in PARALLEL — the fast KPI counts render immediately while the
+    setSrcConv(null);
+    // Fetch the sections in PARALLEL — the fast KPI counts render immediately while the
     // heavier aggregation panels stream in behind their own skeletons (no single blocking spinner).
     API.get("/reports/dashboard", { params: { ...params, section: "kpis" } })
       .then(({ data }) => setKpis(data))
@@ -70,6 +112,9 @@ export default function Dashboard() {
     API.get("/reports/dashboard", { params: { ...params, section: "panels" } })
       .then(({ data }) => setPanels(data))
       .catch(() => setPanels({}));
+    API.get("/reports/source-conversion", { params })
+      .then(({ data }) => setSrcConv(data))
+      .catch(() => setSrcConv({}));
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [range.from, range.to]);
 
@@ -78,6 +123,9 @@ export default function Dashboard() {
   const monthStart = meta.month_start;
   const hasRange = range.from || range.to;
   const chartData = (panels?.by_day || []).map((d) => ({ day: (d._id || "").slice(5), fullDay: d._id, count: d.count }));
+  const rangeParams = {};
+  if (range.from) rangeParams.date_from = range.from;
+  if (range.to) rangeParams.date_to = range.to;
 
   return (
     <div className="space-y-6 p-6" data-testid="dashboard-page">
@@ -233,6 +281,29 @@ export default function Dashboard() {
               </Link>
             </div>
           </>
+        )}
+      </div>
+
+      <div data-testid="conversion-section">
+        <h2 className="mb-3 font-display text-lg font-bold text-slate-900">Conversion by Source &amp; UTM</h2>
+        {!srcConv ? (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <PanelSkeleton rows={5} />
+            <PanelSkeleton rows={5} />
+            <PanelSkeleton rows={5} />
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <ConvTable title="By Source" icon={TrendUp} rows={srcConv.by_source} testid="conv-by-source"
+              nameLabel="Source" tone="blue"
+              onRowClick={(r) => navigate(leadsUrl({ source_lead: r.name, ...rangeParams }))} />
+            <ConvTable title="By UTM Source" icon={Broadcast} rows={srcConv.by_utm_source} testid="conv-by-utm-source"
+              nameLabel="UTM Source" tone="violet"
+              onRowClick={(r) => navigate(leadsUrl({ utm_source: r.name, ...rangeParams }))} />
+            <ConvTable title="By UTM Campaign" icon={Tag} rows={srcConv.by_utm_campaign} testid="conv-by-utm-campaign"
+              nameLabel="UTM Campaign" tone="green"
+              onRowClick={(r) => navigate(leadsUrl({ utm_campaign: r.name, ...rangeParams }))} />
+          </div>
         )}
       </div>
     </div>
