@@ -1,0 +1,26 @@
+{
+  "summary": "Iter87 — Source case-insensitive filter + webhook canonical casing + one-time migration verified end-to-end. 12/12 backend pytest passed; frontend Leads page confirms single 'Website' dropdown option and consistent 'Website' casing in the Source column.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter87_source_case_norm.py",
+    "/app/test_reports/pytest/iter87.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "leads.py line 117: source_lead filter uses anchored case-insensitive regex — correct, but on a 120k collection with no ci-collated index this is a COLLSCAN-friendly regex; consider a lowercased source_lead_lc field + exact-match index if source filter latency becomes an issue at scale.",
+    "server.py migration guard (source_norm_v1) is idempotent as required; however the catalog canonical dict is built from db.catalogs but does not itself normalize catalog duplicates (if two catalog rows differ only by case, canon.setdefault picks the first). ensure_catalog is case-insensitive so this is unlikely, but worth a defensive pass.",
+    "webhooks.py line 88 same-day dedup path calls ensure_catalog with the RAW src (may be lowercase) — not incorrect since ensure_catalog is case-insensitive, but it does not update the merged lead's source_lead to canonical if the original was lowercase. Not observed in current data but a corner case."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter87_source_case_norm.py",
+    "/app/test_reports/iteration_87.json"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "admin@homeivf.com / HomeIVF@2026",
+  "seed_data_creation": "Created and cleaned up 3 test webhook leads (TEST_iter87_*). Cleanup done via direct Mongo delete on db.leads + db.messages.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter87 fix verified: (1) GET /api/leads?source_lead=website == /api/leads?source_lead=Website (both return 'Website' canonical items). (2) Webhook posts with source='website'|'WEBSITE'|'Website' all store source_lead='Website'. (3) Migration ran: log 'Normalized source website -> Website on 10 leads'; guard flag source_norm_v1 present with done=True. (4) distinct source_lead now = [App, Meta Lead Ads, Ozonetel Missed Call, Website, Website AI Agent, chatbot, landing_page] — no lowercase 'website'. (5) Frontend /leads dropdown [data-testid=filter-source] has exactly one 'Website' option; selecting it filters correctly; Source column shows 'Website' uniformly. (6) UTM regression (iter85/86) still works: ?utm_source=meta returns 200.",
+  "rca of the issue": "Two catalog values differing by case ('Website' + 'website') were kept as separate stored source_lead strings on leads. The frontend Source dropdown lists catalog names (deduped case-insensitively by ensure_catalog → shows one), but the filter used exact-match ==, so selecting 'Website' missed 10 leads stored as 'website' → 'No leads found'. Mitigation: (a) leads.py now filters source_lead with case-insensitive anchored regex; (b) webhooks.py stores the catalog canonical name (ensure_catalog get-or-create); (c) startup migration in server.py (guarded by settings.source_norm_v1) updates existing leads' source_lead to canonical casing. All three verified."
+}

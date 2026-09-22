@@ -1,5 +1,15 @@
 # HomeIVF CRM — PRD
 
+## Bug fix (2026-09-22) — Duplicate "Website" vs "website" Source + broken Source filter (reported as "leads not syncing") — DONE, testing_agent-verified (iter87: backend 100% / frontend 100%)
+- **User (Nishu, production):** CRM showed two Source values differing only by case — "Website" (capital) and "website" (lowercase). The Source filter dropdown listed one option and filtering returned "No leads found" — perceived as "leads not syncing".
+- **Root cause:** `ensure_catalog` dedupes the CATALOG case-insensitively (dropdown shows one "Website"), BUT the webhook stored the RAW payload casing on each lead and the `leads.py` Source filter used EXACT match → selecting "Website" missed the leads stored as "website".
+- **Fix:** (1) `leads.py` source_lead filter → case-insensitive anchored regex; (2) `webhooks.py` now stores the canonical catalog name (ensure_catalog get-or-create) so new leads are consistent; (3) `server.py` one-time migration (guarded by settings key `source_norm_v1`) normalizes existing leads' source_lead to the catalog canonical casing (merged website→Website, 10 leads in preview).
+- **Verified iter87:** `?source_lead=website` == `?source_lead=Website`; new webhook lead with source 'website'/'WEBSITE' stores 'Website'; distinct source_lead no longer has lowercase 'website'; frontend dropdown shows one 'Website' + uniform Source column.
+- **"Not syncing" note:** leads ARE syncing (marketing console + CRM both show recent leads); the perceived non-sync was the case-mismatched filter returning nothing → fixed by the above. Confirm on production after redeploy.
+- **Optional (not done):** stale catalog dropdown options ("Website AI Agent", "website-ai-agent-capture", QA/TEST rows) that match few/no leads; source_lead has no ci-index (regex filter is a collscan at 120k — fine when combined with other filters; add a `source_lead_lc` field if latency arises).
+- **⚠️ NEEDS PRODUCTION REDEPLOY** (the one-time migration runs on startup).
+
+
 ## Feature (2026-06) — Web-lead UTM capture (utm_source/medium/campaign) as filterable fields + backfill — DONE, testing_agent-verified (iter85: backend 100% / frontend 100%)
 - **User bug (production):** the website passes UTMs (e.g. `?utm_source=meta&utm_medium=lead+form+hindi&utm_campaign=homeivf`) and forwards them to the web webhook, but the CRM "Source" always showed "Website" with NO UTM visibility/filtering. **User CHOICE = Option C:** keep Source="Website", ADD utm_source/utm_medium/utm_campaign as separate VISIBLE + FILTERABLE fields; + BACKFILL existing leads.
 - **Root cause:** webhook only mapped utm_source→ads_platform, utm_campaign→campaign_name, utm_medium→custom; "Source" (source_lead) defaulted to the webhook default → always "Website". Top-level utm_* fields were never populated.
