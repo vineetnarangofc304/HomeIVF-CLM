@@ -1,5 +1,13 @@
 # HomeIVF CRM — PRD
 
+## Feature (2026-09-22) — Dashboard "Conversion by Source & UTM" breakdown — DONE, testing_agent-verified (iter88: backend 100% 5/5 / frontend 100%)
+- **Ask:** Website-vs-Meta-vs-Ozonetel conversion breakdown on the Dashboard by Source + UTM.
+- **Backend:** new `GET /api/reports/source-conversion` (reports.py) — single `$facet` on the analytics pool → `by_source` (source_lead), `by_utm_source`, `by_utm_campaign`; each row {name, leads, converted, rate} where converted = leads with lead_stage=='Converted', rate = round(converted/leads*100, 1). Caller-scoped, respects date_from/date_to, 45s cache, maxTimeMS=20000 (~0.4s on 120k leads).
+- **Frontend:** Dashboard.jsx new "Conversion by Source & UTM" section (3 `ConvTable` cards) fetched in parallel with the existing kpis/panels; each row drills into `/leads` pre-filtered by source_lead / utm_source / utm_campaign (carrying the active date range). Empty UTM cards show "No data in this range" (they populate once UTM capture is live on production).
+- **Verified iter88:** rate math, date-range scoping, UTM populate + conversion counting (webhook lead + PATCH lead_stage=Converted), caller scope < admin totals, drill-down navigation with Source filter pre-filled. Suite: `/app/backend/tests/test_iter88_source_conversion.py`.
+- **⚠️ NEEDS PRODUCTION REDEPLOY** to appear on the live Dashboard.
+
+
 ## Bug fix (2026-09-22) — Duplicate "Website" vs "website" Source + broken Source filter (reported as "leads not syncing") — DONE, testing_agent-verified (iter87: backend 100% / frontend 100%)
 - **User (Nishu, production):** CRM showed two Source values differing only by case — "Website" (capital) and "website" (lowercase). The Source filter dropdown listed one option and filtering returned "No leads found" — perceived as "leads not syncing".
 - **Root cause:** `ensure_catalog` dedupes the CATALOG case-insensitively (dropdown shows one "Website"), BUT the webhook stored the RAW payload casing on each lead and the `leads.py` Source filter used EXACT match → selecting "Website" missed the leads stored as "website".

@@ -1,0 +1,29 @@
+{
+  "summary": "Iter88 — Verified GET /api/reports/source-conversion endpoint + Dashboard 'Conversion by Source & UTM' section end-to-end. Backend: 5/5 pytest tests passed (schema+rate math, date-range scoping, UTM populate via webhook + PATCH lead_stage=Converted with UTM row visible in by_utm_source/by_utm_campaign and converted counted, caller-scoped totals < admin totals, auth required). Frontend: Dashboard renders dashboard-page, conversion-section, and 3 cards (conv-by-source with 7 rows incl. Website 24169/4852/20.1%, App, Meta Lead Ads, chatbot, landing_page, Unknown, Ozonetel Missed Call; conv-by-utm-source-empty + conv-by-utm-campaign-empty show 'No data in this range'). Drill-down click on By Source row 0 navigates to /leads?source_lead=Website and Leads page filter-source select value = 'Website' with rows scoped to Website. All test leads created via webhook were cleaned up via direct Mongo delete (db.leads + db.messages).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter88_source_conversion.py",
+    "/app/test_reports/pytest/iter88_results.xml",
+    "/app/test_reports/iter88_dashboard.png",
+    "/app/test_reports/iter88_leads_drilldown.png"
+  ],
+  "action_items": [
+    "Preview DB has leftover TEST_iter79/80/82/83 leads visible in Website source list from prior iterations — not iter88 issue, but consider cleanup helper."
+  ],
+  "critical_code_review_comments": [
+    "reports.py source_conversion: cache key includes today_ist() so keys auto-expire daily — good. TTL 45s adequate.",
+    "$facet aggregation with maxTimeMS=20000 responded ~0.4s on 120k leads — fine.",
+    "utm_source/utm_campaign $match uses $nin [None,''] to drop null/empty — correct.",
+    "rate formula matches spec: round(converted/leads*100,1) with 0.0 guard for leads==0."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter88_source_conversion.py (new)"
+  ],
+  "success_rate": {"backend": "100% (5/5)", "frontend": "100% (all testids + drill-down verified)"},
+  "test_credentials": "admin@homeivf.com/HomeIVF@2026, caller16@homeivf.com/TestPass@2026 (login returns access_token, not token)",
+  "seed_data_creation": "Created 3 leads via webhook with unique TEST utm_source/utm_campaign, PATCHed one to Converted. All deleted post-test via pymongo (verified 0 leftover).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Iter88 endpoint /api/reports/source-conversion is stable. Login response key is 'access_token' (not 'token'). Cache TTL=45s; use a unique date_from per test call to bypass cache. Webhook token via GET /api/webhooks [0].token. PATCH body format is {'updates': {...}}. Frontend Dashboard testids: dashboard-page, conversion-section, conv-by-source, conv-by-utm-source(-empty), conv-by-utm-campaign(-empty), conv-by-source-row-{i}, dashboard-date-from/to. Drill-down uses /leads?source_lead=... / utm_source=... / utm_campaign=..."
+}
