@@ -1,5 +1,14 @@
 # HomeIVF CRM — PRD
 
+## Feature (2026-09-26) — WhatsApp "Sync approved → CRM" (template sync for retargeting campaigns) — DONE, testing_agent-verified (iter89: backend 100% 7/7 / frontend 100%)
+- **User (production):** "New WhatsApp template still not sync with CRM" + needs to start retargeting campaigns.
+- **Root cause:** Admin "Fetch templates" was a READ-ONLY live view of Meta-approved templates; it never created usable CRM template records (`templates_whatsapp`) that campaigns/lead-sends require (each needs `wa_template_name` linked to an approved Meta name). So new Meta templates weren't selectable in a campaign.
+- **Fix:** (1) `core/whatsapp_cloud.py` `list_templates()` now follows Meta pagination (limit 100 + `paging.next`) and requests `components` (body import) — a WABA with >100 templates no longer drops the newest; (2) NEW `POST /api/admin/whatsapp/templates/sync` (`wa_cloud.py`) imports every APPROVED Meta template into `templates_whatsapp` — create-or-update keyed by `(wa_template_name, lang)`, pulls BODY text + category; idempotent; NON-CLOBBER (update refreshes only Meta-linked metadata, never the team's custom name/body/active flag); (3) `Admin.jsx` green "Sync approved → CRM" button (`wa-sync-templates`) + toast with counts; `fetchTemplates()` sorts approved-first + shows a count.
+- **Verified iter89 (live WABA 30291513857161871, 54 approved):** created/updated + idempotent (RUN2 created=0), body imported, non-clobber, auth guard, UI button+toast, campaign picker (`GET /templates/whatsapp`) shows them. Suite: `/app/backend/tests/test_iter89_wa_template_sync.py`.
+- **Note:** templates with multi-variable bodies ({{2}}+) may need a quick body edit before sending (CRM send substitutes {{1}}→lead name only). Optional: bulk_write for scale (54 loops today, negligible).
+- **⚠️ NEEDS PRODUCTION REDEPLOY** — then click "Sync approved → CRM" once to import into production.
+
+
 ## Feature (2026-09-22) — Dashboard "Conversion by Source & UTM" breakdown — DONE, testing_agent-verified (iter88: backend 100% 5/5 / frontend 100%)
 - **Ask:** Website-vs-Meta-vs-Ozonetel conversion breakdown on the Dashboard by Source + UTM.
 - **Backend:** new `GET /api/reports/source-conversion` (reports.py) — single `$facet` on the analytics pool → `by_source` (source_lead), `by_utm_source`, `by_utm_campaign`; each row {name, leads, converted, rate} where converted = leads with lead_stage=='Converted', rate = round(converted/leads*100, 1). Caller-scoped, respects date_from/date_to, 45s cache, maxTimeMS=20000 (~0.4s on 120k leads).

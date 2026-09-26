@@ -1,0 +1,24 @@
+{
+  "summary": "Iter89 — WhatsApp templates sync (POST /api/admin/whatsapp/templates/sync). Backend: 7/7 pytest passing — endpoint returns {ok,created,updated,total_approved=54}; idempotent (RUN2: created=0, updated=54); GET /api/templates/whatsapp returns 54 source:'meta_sync' records each with wa_template_name, lang, category, status='APPROVED', channel='whatsapp' and non-empty body for >=60%; no duplicate (wa_template_name,lang); non-clobber verified (created a custom record with wa_template_name matching an approved Meta template — after sync its name/body/active are unchanged while Meta-linked metadata is refreshed); auth guard 401/403 without admin token; 'Fetch templates' regression OK (54 approved). Frontend: green 'Sync approved → CRM' button (data-testid=wa-sync-templates, bg rgb(5,150,105) = emerald-600) is visible next to 'Fetch templates' in Admin → WhatsApp; click triggers success toast 'Synced to CRM · 0 new, 54 updated (54 approved)' and wa-templates-list refreshes to 'Templates · 54 approved / 54 total'. Verified against real Meta WABA 30291513857161871 (live call, not mocked).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter89_wa_template_sync.py",
+    "/app/test_reports/pytest/iter89.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "wa_cloud.py sync endpoint: uses find_one+update_one/insert_one in a per-template loop — for 54 templates this is 54 round-trips; consider bulk_write for scale. Non-critical at current volumes.",
+    "Admin.jsx is 2062 lines — flagged again for split into focused modules (Users/Tags/WhatsApp/Facebook subcomponents). Not a regression, but pre-existing tech debt."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter89_wa_template_sync.py (new)"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "admin@homeivf.com / HomeIVF@2026 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "None persistent — test created + deleted one templates_whatsapp record ('TEST_iter89_*') via /api/templates/whatsapp POST and direct mongo delete inside the test's finally block; final sync re-populated the corresponding meta_sync record.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Iter89 fully covered — live Meta WABA has 54 APPROVED templates; sync is idempotent and non-clobbering. If re-testing, ensure at least one templates_whatsapp record with source:'meta_sync' pre-exists (RUN1 already ran); otherwise created may be >0. Prior iters' UTM/source/conversion features unchanged.",
+  "rca of the issue": "N/A — feature works as specified. Root cause of the original user report (templates not sync'd for retargeting) is addressed: Fetch = read-only Meta list; new Sync = create-or-update in templates_whatsapp so campaign picker (GET /api/templates/whatsapp) can select them."
+}
