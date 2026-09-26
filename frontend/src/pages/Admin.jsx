@@ -1761,8 +1761,23 @@ function WhatsAppTab({ isAdmin }) {
     catch (err) { toast.error(apiErr(err)); }
   };
   const fetchTemplates = async () => {
-    try { const { data } = await API.post("/admin/whatsapp/templates"); setTemplates(data.data || []); }
-    catch (err) { toast.error(apiErr(err)); }
+    try {
+      const { data } = await API.post("/admin/whatsapp/templates");
+      const items = data.data || [];
+      // Approved first, then alphabetical, so a freshly-approved template is easy to spot.
+      items.sort((a, b) =>
+        (a.status === "APPROVED" ? 0 : 1) - (b.status === "APPROVED" ? 0 : 1) ||
+        (a.name || "").localeCompare(b.name || ""));
+      setTemplates(items);
+      toast.success(`Fetched ${items.length} templates · ${items.filter((t) => t.status === "APPROVED").length} approved`);
+    } catch (err) { toast.error(apiErr(err)); }
+  };
+  const syncTemplates = async () => {
+    try {
+      const { data } = await API.post("/admin/whatsapp/templates/sync");
+      toast.success(`Synced to CRM · ${data.created} new, ${data.updated} updated (${data.total_approved} approved)`);
+      fetchTemplates();
+    } catch (err) { toast.error(apiErr(err)); }
   };
   const sendTest = async () => {
     if (!testTo.trim()) { toast.error("Enter a number (with country code)"); return; }
@@ -1820,6 +1835,7 @@ function WhatsAppTab({ isAdmin }) {
               <button data-testid="wa-save-button" type="submit" className="hivf-btn-primary !py-2"><WhatsappLogo size={14} /> Save Settings</button>
               <button type="button" onClick={fetchPhones} className="hivf-btn-secondary !py-2" data-testid="wa-fetch-phones">Fetch phone numbers</button>
               <button type="button" onClick={fetchTemplates} className="hivf-btn-secondary !py-2" data-testid="wa-fetch-templates">Fetch templates</button>
+              <button type="button" onClick={syncTemplates} className="hivf-btn-primary !py-2 !bg-emerald-600" data-testid="wa-sync-templates">Sync approved → CRM</button>
               <button type="button" onClick={subscribeWaba} className="hivf-btn-secondary !py-2" data-testid="wa-subscribe-button">Subscribe WABA to webhooks</button>
               <button type="button" onClick={loadWebhookLog} className="hivf-btn-secondary !py-2" data-testid="wa-webhook-log-button">Recent webhook deliveries</button>
               <button type="button" onClick={runDiagnose} disabled={diagLoading} className="hivf-btn-primary !py-2 !bg-slate-800" data-testid="wa-diagnose-button">{diagLoading ? "Diagnosing…" : "Diagnose delivery status"}</button>
@@ -1882,11 +1898,11 @@ function WhatsAppTab({ isAdmin }) {
         )}
         {templates && (
           <div className="mt-3 rounded-xl bg-slate-50 p-3" data-testid="wa-templates-list">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Approved templates</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Templates · {templates.filter((t) => t.status === "APPROVED").length} approved / {templates.length} total</p>
             {templates.length === 0 && <p className="text-xs text-slate-400">None returned.</p>}
             <div className="mt-1 flex flex-wrap gap-1.5">
               {templates.map((t) => (
-                <span key={t.name} className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${t.status === "APPROVED" ? "bg-emerald-50 text-emerald-600" : "bg-slate-200 text-slate-500"}`}>{t.name} · {t.language}</span>
+                <span key={`${t.name}-${t.language}`} className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${t.status === "APPROVED" ? "bg-emerald-50 text-emerald-600" : "bg-slate-200 text-slate-500"}`}>{t.name} · {t.language}</span>
               ))}
             </div>
           </div>

@@ -221,7 +221,32 @@ async def list_phone_numbers() -> dict:
 
 
 async def list_templates() -> dict:
+    """Fetch ALL message templates for the WABA, following Meta's pagination so a newly
+    approved template is never missed. An active WABA accumulates hundreds of template
+    objects (approved + rejected + paused, across languages), and Meta returns them in
+    pages — fetching only the first page silently dropped the newest ones. Returns
+    {"data": [...all...]} like the raw Graph API response."""
     c = await get_config()
     if not c.get("waba_id"):
         return {"error": {"message": "WABA ID required"}}
-    return await _graph_get(f"{c['waba_id']}/message_templates", {"fields": "name,status,language,category", "limit": 100})
+    if not c.get("access_token"):
+        return {"error": {"message": "not configured"}}
+    ver = c.get("graph_api_version") or GRAPH_VERSION
+    url = f"https://graph.facebook.com/{ver}/{c['waba_id']}/message_templates"
+    params = {"access_token": c["access_token"], "fields": "name,status,language,category,components", "limit": 100}
+    out = []
+    try:
+        async with httpx.AsyncClient(timeout=20) as cl:
+            for _ in range(30):  # safety cap: 30 pages x 100 = 3000 templates
+                r = await cl.get(url, params=params)
+                j = r.json()
+                if j.get("error"):
+                    return j if not out else {"data": out}
+                out.extend(j.get("data") or [])
+                nxt = (j.get("paging") or {}).get("next")
+                if not nxt:
+                    break
+                url, params = nxt, None  # Meta's 'next' is a full URL with cursor + token baked in
+    except Exception as e:
+        return {"error": {"message": str(e)}} if not out else {"data": out}
+    return {"data": out}

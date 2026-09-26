@@ -324,6 +324,56 @@ async def wa_templates(user: dict = Depends(require_roles("admin", "manager"))):
     return data
 
 
+@router.post("/admin/whatsapp/templates/sync")
+async def wa_templates_sync(user: dict = Depends(require_roles("admin", "manager"))):
+    """Import every APPROVED Meta template into the CRM's usable WhatsApp templates
+    (templates_whatsapp) so they can be picked for retargeting campaigns / lead sends.
+    Create-or-update keyed by (wa_template_name, lang); pulls the BODY text + category so
+    imported templates are immediately usable & previewable. Idempotent — re-running only
+    adds newly approved ones and refreshes the linked Meta fields."""
+    data = await wac.list_templates()
+    if data.get("error"):
+        raise HTTPException(status_code=400, detail=data["error"].get("message", str(data["error"])))
+    approved = [t for t in (data.get("data") or []) if (t.get("status") or "").upper() == "APPROVED"]
+    coll = db.templates_whatsapp
+
+    def _body_text(t):
+        for comp in (t.get("components") or []):
+            if (comp.get("type") or "").upper() == "BODY":
+                return comp.get("text") or ""
+        return ""
+
+    created = updated = 0
+    first_lang: dict = {}
+    for t in approved:
+        nm = (t.get("name") or "").strip()
+        if not nm:
+            continue
+        lang = (t.get("language") or "en").strip()
+        cat = t.get("category")
+        body = _body_text(t)
+        if nm not in first_lang:
+            first_lang[nm] = lang
+            display = nm
+        else:
+            display = nm if first_lang[nm] == lang else f"{nm} ({lang})"
+        existing = await coll.find_one({"wa_template_name": nm, "lang": lang}, {"_id": 0, "id": 1})
+        if existing:
+            await coll.update_one({"id": existing["id"]}, {"$set": {
+                "wa_template_name": nm, "lang": lang, "category": cat, "status": "APPROVED",
+                "channel": "whatsapp", "template_type": "whatsapp"}})
+            updated += 1
+        else:
+            tid = await next_id("template_whatsapp")
+            await coll.insert_one({
+                "id": tid, "name": display, "wa_template_name": nm, "lang": lang,
+                "category": cat, "status": "APPROVED", "channel": "whatsapp",
+                "template_type": "whatsapp", "body": body, "active": True,
+                "source": "meta_sync", "created_at": now_utc_str()})
+            created += 1
+    return {"ok": True, "created": created, "updated": updated, "total_approved": len(approved)}
+
+
 class WaTestBody(BaseModel):
     to: str
     body: str = "Hello from HomeIVF CRM 👋"
