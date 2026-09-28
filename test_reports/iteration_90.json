@@ -1,0 +1,30 @@
+{
+  "summary": "Frontend-only verification of the new 'Sync from WhatsApp' button on the Templates page (iter90). Admin sees the green button on the WhatsApp tab next to 'New Template'; it is hidden on the Email tab and hidden entirely for callers. Clicking it triggers POST /api/admin/whatsapp/templates/sync (200 OK), shows the disabled 'Syncing…' state, and reloads the WhatsApp template list which now shows 57 APPROVED cards out of 61. Regression checks (tab switching, New Template button, role guard) pass.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "verified_behaviour": [
+    "Admin @ /templates → data-testid='templates-sync-whatsapp' visible on WhatsApp tab (count=1) alongside data-testid='new-template-button'",
+    "Switching to Email tab → sync button count=0 (correctly hidden)",
+    "Switching back to WhatsApp tab → sync button count=1 (correctly re-shown)",
+    "Click sync → 'Syncing…' disabled state observed in-flight",
+    "POST /api/admin/whatsapp/templates/sync returned status 200",
+    "After sync, template grid re-rendered with 61 cards, 57 APPROVED status badges (same records that GET /api/templates/whatsapp returns for Marketing campaign builder)",
+    "Caller (caller16@homeivf.com, role=caller) on /templates → templates-sync-whatsapp count=0 AND new-template-button count=0 (canEdit guard works for both)"
+  ],
+  "test_report_links": ["/app/test_reports/iter90_admin_wa.png", "/app/test_reports/iter90_caller.png"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Minor: toast content could not be captured programmatically post-sync (sonner toast likely auto-dismissed before the query ran) — visual/main-agent confirmation already exists, and the network 200 + list refresh + approved badges provide functional proof. Not a bug."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (frontend-only)", "frontend": "100%"},
+  "test_credentials": "admin@homeivf.com / HomeIVF@2026 ; caller16@homeivf.com / TestPass@2026",
+  "seed_data_creation": "None. Sync populated live Meta approved templates into templates_whatsapp (expected, allowed per instructions).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "iter90 UI addition verified end-to-end. Templates.jsx exposes templates-sync-whatsapp on the WhatsApp tab only, gated by canEdit (role !== 'caller'). Admin → WhatsApp 'Sync approved → CRM' (wa-sync-templates) button still exists in Admin page (not re-tested this round but same endpoint verified in iter89). No regressions on tab switching or New Template."
+}

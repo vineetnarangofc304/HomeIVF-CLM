@@ -1,5 +1,11 @@
 # HomeIVF CRM — PRD
 
+## Follow-up (2026-09-28) — Discoverable "Sync from WhatsApp" button on the Templates page — DONE, testing_agent-verified (iter90: frontend 100%)
+- **Why:** user (production) kept reporting "all WhatsApp templates still not sync" while looking at the **Templates page** — but the sync button only existed in Admin → WhatsApp (easy to miss). Added a green **"Sync from WhatsApp"** button on the Templates page WhatsApp tab (`templates-sync-whatsapp`) that calls the same `POST /admin/whatsapp/templates/sync` and refreshes the list. Shown only on the WhatsApp tab + for admin/manager (hidden for callers and on the Email tab).
+- **Verified iter90:** tab-scoped visibility, role guard, click → 'Syncing…' → sync → list refresh (57/61 approved). No regressions.
+- **⚠️ Still requires production REDEPLOY.** Open diagnostic for the user: name of any still-missing template + confirm it is APPROVED (not "In review") on Meta — to rule out a Meta-side pending template vs. a CRM sync gap.
+
+
 ## Feature (2026-09-26) — WhatsApp "Sync approved → CRM" (template sync for retargeting campaigns) — DONE, testing_agent-verified (iter89: backend 100% 7/7 / frontend 100%)
 - **User (production):** "New WhatsApp template still not sync with CRM" + needs to start retargeting campaigns.
 - **Root cause:** Admin "Fetch templates" was a READ-ONLY live view of Meta-approved templates; it never created usable CRM template records (`templates_whatsapp`) that campaigns/lead-sends require (each needs `wa_template_name` linked to an approved Meta name). So new Meta templates weren't selectable in a campaign.
