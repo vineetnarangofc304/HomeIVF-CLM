@@ -12,6 +12,7 @@ export default function Templates() {
   const [channel, setChannel] = useState("whatsapp");
   const [items, setItems] = useState(null);
   const [editing, setEditing] = useState(null); // null | {} | template
+  const [syncing, setSyncing] = useState(false);
 
   const load = async (ch = channel) => {
     setItems(null);
@@ -29,6 +30,16 @@ export default function Templates() {
       const { data } = await API.post(`/templates/whatsapp`, { name: "New WhatsApp Template", body: "", status: "draft" });
       navigate(`/templates/whatsapp/${data.id}`);
     } catch (e) { toast.error(apiErr(e)); }
+  };
+
+  const syncFromWhatsApp = async () => {
+    setSyncing(true);
+    try {
+      const { data } = await API.post("/admin/whatsapp/templates/sync");
+      toast.success(`Synced from WhatsApp · ${data.created} new, ${data.updated} updated (${data.total_approved} approved)`);
+      await load("whatsapp");
+    } catch (e) { toast.error(apiErr(e)); }
+    finally { setSyncing(false); }
   };
 
   const save = async (form) => {
@@ -55,7 +66,15 @@ export default function Templates() {
           <p className="text-sm text-slate-500">WhatsApp & Email templates</p>
         </div>
         {canEdit && (
-          <button data-testid="new-template-button" onClick={newTemplate} className="hivf-btn-primary"><Plus size={15} /> New Template</button>
+          <div className="flex items-center gap-2">
+            {channel === "whatsapp" && (
+              <button data-testid="templates-sync-whatsapp" onClick={syncFromWhatsApp} disabled={syncing}
+                className="hivf-btn-secondary !border-emerald-300 !text-emerald-700 disabled:opacity-60">
+                <WhatsappLogo size={15} /> {syncing ? "Syncing…" : "Sync from WhatsApp"}
+              </button>
+            )}
+            <button data-testid="new-template-button" onClick={newTemplate} className="hivf-btn-primary"><Plus size={15} /> New Template</button>
+          </div>
         )}
       </div>
 
