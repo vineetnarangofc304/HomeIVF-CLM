@@ -1,0 +1,37 @@
+{
+  "summary": "Iter91 – Full backend + frontend verification of the WhatsApp template robustness fix (media headers + multi-var bodies + preview endpoint + variable-mapping persistence + header-image override). No real WhatsApp sends were triggered (verified only via the safe /preview endpoint + template GETs, per agent-to-agent note).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "verified_behaviour": [
+    "GET /api/templates/whatsapp/239 → wa_header_format='IMAGE', wa_body_var_count=0 ✓",
+    "GET /api/templates/whatsapp/106 → wa_header_format='IMAGE', wa_body_var_count=3, variables=[3 seeded rows] ✓",
+    "GET /api/templates/whatsapp/83 → wa_body_var_count=7, variables=[7 seeded rows] ✓",
+    "POST /api/admin/whatsapp/templates/239/preview → header_format=IMAGE, body_var_count=0, body_values=[], ready=true ✓",
+    "POST /api/admin/whatsapp/templates/106/preview → body_var_count=3, body_values[0]='Riya Sharma', unmapped_vars=2, ready=false ✓",
+    "POST /api/admin/whatsapp/templates/239/preview with caller token → 403 (RBAC) ✓",
+    "PATCH /api/templates/whatsapp/106 variables (mapping {2}='10:00 AM', {3}='Dr. Iyer') persists; subsequent /preview returns unmapped_vars=0, ready=true, body_values reflect mapping ✓",
+    "PATCH /api/templates/whatsapp/239 header_media_url=https://example.com/... persists; GET template & /preview both return that override URL ✓",
+    "Frontend /templates/whatsapp/106: [data-testid=info-header-media-url] visible; Variables tab shows [data-testid=variables-guide] with correct copy 'This template needs 3 variables ({{1}}, {{2}}, {{3}})...'; 3 variable rows rendered; [data-testid=template-submit-button] saves without any error toast ✓",
+    "Frontend /marketing → New Campaign → WhatsApp channel → select 'Appointment Booking 2' shows [data-testid=template-readiness]: '✓ All 3 variables mapped — ready to send.' (after PATCH from backend test) and image-header banner ✓",
+    "Frontend readiness note for 'fund_issue_users' (239): '🖼️ Uses a image header — the approved Meta media is attached automatically.' — no unmapped-variable warning since it has 0 body vars ✓"
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_iter91_wa_template_preview.py",
+    "/app/test_reports/pytest/iter91.xml",
+    "/app/test_reports/iter91_tmpl106_vars.png",
+    "/app/test_reports/iter91_marketing_modal.png",
+    "/app/test_reports/iter91_readiness_fund.png"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "wa_cloud.py exposes /admin/whatsapp/... without a router prefix — works but inconsistent with the templates router which uses prefix='/templates'. Minor code-cleanliness only.",
+    "The /preview endpoint's 'ready' flag ignores whether resolve_header_media() can actually upload the header for media templates; if wa_header_sample_url is missing on a media template, /preview still says ready=true. Not a fault today (all synced media templates have wa_header_sample_url), but consider surfacing that in the readiness contract to avoid a future silent failure. NOT a bug in this iteration."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter91_wa_template_preview.py"],
+  "success_rate": {"backend": "100% (8/8 pytest)", "frontend": "100%"},
+  "test_credentials": "admin@homeivf.com / HomeIVF@2026 ; caller16@homeivf.com / TestPass@2026",
+  "seed_data_creation": "Modified variables mapping on template 106 (mapped {2}='10:00 AM', {3}='Dr. Iyer') and set header_media_url override on 239 to https://example.com/test_override_iter91.jpg — both non-destructive per instructions.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Iter91 verified template-structure capture, /preview (safe, no-send) payload correctness, admin/manager RBAC (caller → 403), PATCH variables persistence, and header_media_url admin override. Data mutations left in place: template 106 has {2}/{3} mapped and template 239 has a custom header_media_url. NO real Meta sends were triggered — do not run /send endpoints against this live WABA in future iterations."
+}
