@@ -269,6 +269,7 @@ function CampaignModal({ editing, onClose, onSaved }) {
           </select>
 
           <TemplatePreview channel={form.channel} template={selectedTpl} />
+          {form.channel === "whatsapp" && selectedTpl && <TemplateReadiness tpl={selectedTpl} />}
 
           <p className="pt-1 text-xs font-bold uppercase tracking-wider text-slate-400">Audience filters</p>
           <div className="grid grid-cols-2 gap-2">
@@ -291,6 +292,31 @@ function CampaignModal({ editing, onClose, onSaved }) {
           <button onClick={save} disabled={saving} className="hivf-btn-primary" data-testid="campaign-create-button">{editing ? "Save Changes" : "Create Campaign"}</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+function TemplateReadiness({ tpl }) {
+  const fmt = (tpl.wa_header_format || "").toUpperCase();
+  const isMedia = ["IMAGE", "VIDEO", "DOCUMENT"].includes(fmt);
+  const needed = tpl.wa_body_var_count || 0;
+  if (!needed && !isMedia) return null;
+  const isMapped = (v) => {
+    const t = (v?.type || "").toLowerCase();
+    return !!v?.field || t === "user name" || t === "user phone" || !!(v?.sample && String(v.sample).trim());
+  };
+  const vars = tpl.variables || [];
+  const mappedCount = Array.from({ length: needed }, (_, i) => vars[i]).filter(isMapped).length;
+  const unmapped = needed - mappedCount;
+  const ok = unmapped <= 0;
+  return (
+    <div className={`rounded-xl border p-2.5 text-[11px] ${ok ? "border-emerald-200 bg-emerald-50/70 text-emerald-700" : "border-amber-200 bg-amber-50/70 text-amber-800"}`} data-testid="template-readiness">
+      {isMedia && <p>🖼️ Uses a {fmt.toLowerCase()} header — the approved Meta media is attached automatically.</p>}
+      {needed > 0 && (
+        ok
+          ? <p className="font-semibold">✓ All {needed} variable{needed > 1 ? "s" : ""} mapped — ready to send.</p>
+          : <p className="font-semibold">⚠ {unmapped} of {needed} variable{needed > 1 ? "s" : ""} not mapped (sent as "-"). Open this template in Templates → {tpl.name} → Variables to map them.</p>
+      )}
     </div>
   );
 }

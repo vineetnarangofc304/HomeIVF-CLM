@@ -7,11 +7,16 @@ key="whatsapp_cloud" (managed in Admin → WhatsApp). No secrets in source.
 import re
 import hmac
 import hashlib
+from datetime import datetime, timezone
 from typing import Optional
 
 import httpx
 
 from core.db import db
+
+
+def _now_str() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 GRAPH_VERSION = "v25.0"
 
@@ -26,7 +31,19 @@ async def is_configured() -> bool:
 
 
 def norm_msisdn(to: Optional[str]) -> str:
-    return re.sub(r"\D", "", str(to or ""))
+    """Normalize a phone to Meta's digits-only international format.
+    Strips punctuation + a leading '00' international call prefix, and adds India's
+    country code (91) to a bare 10-digit mobile (or a 0-prefixed 11-digit one) so
+    numbers like '8591342426' / '00919024732761' become valid E.164 digits that
+    Meta accepts (a malformed 'to' is the usual cause of error #131009)."""
+    d = re.sub(r"\D", "", str(to or ""))
+    if d.startswith("00"):
+        d = d[2:]
+    if len(d) == 10 and d[0] in "6789":
+        d = "91" + d
+    elif len(d) == 11 and d[0] == "0" and d[1] in "6789":
+        d = "91" + d[1:]
+    return d
 
 
 def verify_signature(app_secret: str, body: bytes, header: Optional[str]) -> bool:
@@ -50,7 +67,9 @@ async def _post_message(payload: dict) -> dict:
     except Exception as e:
         return {"ok": False, "error": f"request failed: {e}"}
     if r.status_code >= 400 or data.get("error"):
-        return {"ok": False, "error": (data.get("error") or {}).get("message", str(data)), "raw": data}
+        err = data.get("error") or {}
+        return {"ok": False, "error": err.get("message", str(data)),
+                "code": err.get("code"), "raw": data}
     wamid = (data.get("messages") or [{}])[0].get("id")
     return {"ok": True, "wamid": wamid, "raw": data}
 
@@ -63,10 +82,13 @@ async def send_text(to: str, body: str) -> dict:
     })
 
 
-async def send_template(to: str, template_name: str, language: str = "en", body_params: Optional[list] = None) -> dict:
+async def send_template(to: str, template_name: str, language: str = "en", components: Optional[list] = None) -> dict:
+    """Send an approved template. `components` is the fully-built Meta components array
+    (header media + body params + button params) — it must match the approved template's
+    structure exactly or Meta rejects with #132012 / #132000."""
     template = {"name": template_name, "language": {"code": language or "en"}}
-    if body_params:
-        template["components"] = [{"type": "body", "parameters": [{"type": "text", "text": str(p)} for p in body_params]}]
+    if components:
+        template["components"] = components
     return await _post_message({
         "messaging_product": "whatsapp", "recipient_type": "individual",
         "to": norm_msisdn(to), "type": "template", "template": template,
@@ -125,20 +147,21 @@ async def send_lead_template(lead: dict, template: dict, require_template: bool 
     """Send a templates_whatsapp record to a lead via Cloud API.
 
     Sends as an APPROVED Meta template (deliverable OUTSIDE Meta's 24-hour window)
-    when the template is linked (wa_template_name set). A free-form session text only
-    works INSIDE the 24h window; for new-lead automations/campaigns it fails with Meta
-    error 131047 ('Re-engagement message'). So when require_template=True (automations,
-    campaigns) we refuse the doomed free-text send and return an actionable error
-    instead. Manual in-conversation sends keep the free-text fallback."""
+    when the template is linked (wa_template_name set), building the FULL component set
+    the approved template requires — media header (image/video/document), every body
+    variable {{1}}..{{n}}, and any URL-button variable — via build_components(). Sending
+    the wrong number/shape of parameters (or omitting a required media header) is exactly
+    what Meta rejects with error #132012. A free-form session text only works INSIDE the
+    24h window; for new-lead automations/campaigns it fails with Meta error 131047, so when
+    require_template=True we refuse the doomed free-text send with an actionable error."""
     phone = lead.get("phone") or lead.get("mobile")
     if not phone:
         return {"ok": False, "error": "lead has no phone"}
     name = lead.get("contact_name") or lead.get("name") or ""
-    body = (template.get("body") or "").replace("{{1}}", name)
     wa_name = template.get("wa_template_name")
     if wa_name:
-        params = [name] if "{{1}}" in (template.get("body") or "") else None
-        return await send_template(phone, wa_name, template.get("lang") or "en", params)
+        components = await build_components(lead, template)
+        return await send_template(phone, wa_name, template.get("lang") or "en", components or None)
     if require_template:
         return {"ok": False, "error": (
             f"Template “{template.get('name')}” is not linked to an approved Meta template, "
@@ -146,7 +169,176 @@ async def send_lead_template(lead: dict, template: dict, require_template: bool 
             f"window (Meta rejects it with error 131047 for new leads). Open this WhatsApp "
             f"template and set its approved Meta template name + language to fix this."
         )}
+    body = (template.get("body") or "").replace("{{1}}", name)
     return await send_text(phone, body)
+
+
+# ---- Approved-template structure parsing + send-time component building ----
+
+def _maxvar(text: str) -> int:
+    nums = [int(m) for m in re.findall(r"\{\{\s*(\d+)\s*\}\}", text or "")]
+    return max(nums) if nums else 0
+
+
+def _sanitize_param(v) -> str:
+    """Meta rejects template text params containing newlines, tabs, or long runs of
+    spaces, and empty params for a variable slot. Coerce to a single-line non-empty string."""
+    s = str(v if v is not None else "")
+    s = s.replace("\n", " ").replace("\r", " ").replace("\t", " ")
+    s = re.sub(r"\s{2,}", " ", s).strip()
+    return s or "-"
+
+
+def extract_template_meta(components: list) -> dict:
+    """Parse a Meta template's `components` into the structure the CRM needs to build a
+    valid send: header format (+ its sample media url), body variable count, URL-button vars."""
+    meta = {"wa_header_format": None, "wa_header_sample_url": None,
+            "wa_header_text_vars": 0, "wa_body_var_count": 0,
+            "wa_body_text": "", "wa_url_button": None}
+    for c in (components or []):
+        ty = (c.get("type") or "").upper()
+        if ty == "HEADER":
+            fmt = (c.get("format") or "").upper()
+            meta["wa_header_format"] = fmt or None
+            if fmt in ("IMAGE", "VIDEO", "DOCUMENT"):
+                handle = (c.get("example") or {}).get("header_handle") or []
+                meta["wa_header_sample_url"] = handle[0] if handle else None
+            elif fmt == "TEXT":
+                meta["wa_header_text_vars"] = _maxvar(c.get("text"))
+        elif ty == "BODY":
+            meta["wa_body_text"] = c.get("text") or ""
+            meta["wa_body_var_count"] = _maxvar(c.get("text"))
+        elif ty == "BUTTONS":
+            for idx, b in enumerate(c.get("buttons") or []):
+                if (b.get("type") or "").upper() == "URL" and _maxvar(b.get("url")):
+                    meta["wa_url_button"] = {"index": idx, "var_count": _maxvar(b.get("url"))}
+                    break
+    return meta
+
+
+def _lead_value(lead: dict, field: str):
+    if not field:
+        return None
+    v = lead.get(field)
+    if v in (None, ""):
+        v = (lead.get("custom") or {}).get(field)
+    return v
+
+
+def _resolve_variable(mapping: dict, lead: dict, name: str):
+    """Resolve one template variable mapping (from the template 'variables' list) to a value."""
+    vtype = (mapping.get("type") or "").strip().lower()
+    field = mapping.get("field")
+    if vtype in ("user name", "username"):
+        return name
+    if vtype in ("user phone", "userphone"):
+        return lead.get("phone") or lead.get("mobile")
+    if field:
+        val = _lead_value(lead, field)
+        if val not in (None, ""):
+            return val
+    return mapping.get("sample")
+
+
+def build_body_values(lead: dict, template: dict, count: int) -> list:
+    """Build exactly `count` positional body params for {{1}}..{{count}} from the template's
+    variable mappings; {{1}} defaults to the lead name, unmapped slots fall back to a safe '-'."""
+    name = lead.get("contact_name") or lead.get("name") or ""
+    by_index, seq = {}, []
+    for v in (template.get("variables") or []):
+        idx = _maxvar(v.get("name"))
+        (by_index.__setitem__(idx, v) if idx else seq.append(v))
+    values = []
+    for i in range(1, count + 1):
+        m = by_index.get(i) or (seq[i - 1] if i - 1 < len(seq) else None)
+        val = _resolve_variable(m, lead, name) if m else None
+        if val in (None, "") and i == 1:
+            val = name
+        values.append(_sanitize_param(val))
+    return values
+
+
+_CTYPE_BY_FMT = {"IMAGE": "image/jpeg", "VIDEO": "video/mp4", "DOCUMENT": "application/pdf"}
+
+
+async def _download(url: str):
+    try:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True) as cl:
+            r = await cl.get(url)
+        if r.status_code >= 400:
+            return None, None
+        return r.content, (r.headers.get("content-type", "").split(";")[0].strip() or None)
+    except Exception:
+        return None, None
+
+
+async def resolve_header_media(template: dict) -> Optional[dict]:
+    """Return a Meta header media parameter (e.g. {"type":"image","image":{"id":...}}) for a
+    media-header template. Uploads the header media to Meta ONCE and caches the reusable media
+    id (valid ~30 days) on the template record + in-memory dict so a bulk campaign never
+    re-fetches an expiring public link per recipient."""
+    fmt = (template.get("wa_header_format") or "").upper()
+    if fmt not in ("IMAGE", "VIDEO", "DOCUMENT"):
+        return None
+    key = fmt.lower()
+    mid, up = template.get("wa_header_media_id"), template.get("wa_header_media_at")
+    if mid and up:
+        try:
+            age = (datetime.now(timezone.utc) - datetime.strptime(up, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)).days
+        except Exception:
+            age = 999
+        if age < 25:
+            return {"type": key, key: {"id": mid}}
+    url = template.get("header_media_url") or template.get("wa_header_sample_url")
+    if not url:
+        return None
+    data, ctype = await _download(url)
+    if data:
+        res = await upload_media(data, ctype or _CTYPE_BY_FMT[fmt])
+        if res.get("ok"):
+            now = _now_str()
+            template["wa_header_media_id"] = res["id"]
+            template["wa_header_media_at"] = now
+            try:
+                if template.get("id") is not None:
+                    await db.templates_whatsapp.update_one(
+                        {"id": template["id"]},
+                        {"$set": {"wa_header_media_id": res["id"], "wa_header_media_at": now}})
+            except Exception:
+                pass
+            return {"type": key, key: {"id": res["id"]}}
+    return {"type": key, key: {"link": url}}
+
+
+async def build_components(lead: dict, template: dict) -> list:
+    """Assemble the exact Meta `components` array an approved template requires for a lead."""
+    components = []
+    fmt = (template.get("wa_header_format") or "").upper()
+    if fmt in ("IMAGE", "VIDEO", "DOCUMENT"):
+        hdr = await resolve_header_media(template)
+        if hdr:
+            components.append({"type": "header", "parameters": [hdr]})
+    elif fmt == "TEXT" and template.get("wa_header_text_vars"):
+        name = lead.get("contact_name") or lead.get("name") or ""
+        params = [{"type": "text", "text": _sanitize_param(name if i == 1 else "-")}
+                  for i in range(1, int(template["wa_header_text_vars"]) + 1)]
+        components.append({"type": "header", "parameters": params})
+
+    count = template.get("wa_body_var_count")
+    if count is None:
+        count = _maxvar(template.get("body"))
+    count = int(count or 0)
+    if count:
+        vals = build_body_values(lead, template, count)
+        components.append({"type": "body", "parameters": [{"type": "text", "text": v} for v in vals]})
+
+    ub = template.get("wa_url_button")
+    if ub and ub.get("var_count"):
+        name = lead.get("contact_name") or lead.get("name") or ""
+        val = _sanitize_param(lead.get("id") or lead.get("phone_digits") or name)
+        components.append({"type": "button", "sub_type": "url", "index": ub.get("index", 0),
+                           "parameters": [{"type": "text", "text": val}]})
+    return components
 
 
 async def _graph_get(path: str, params: dict = None) -> dict:

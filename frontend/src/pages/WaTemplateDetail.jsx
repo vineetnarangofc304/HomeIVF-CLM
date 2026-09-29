@@ -27,11 +27,19 @@ export default function WaTemplateDetail() {
   const load = async () => {
     try {
       const { data } = await API.get(`/templates/whatsapp/${id}`);
+      const seededVars = (data.variables && data.variables.length)
+        ? data.variables
+        : Array.from({ length: data.wa_body_var_count || 0 }, (_, i) => ({
+            name: `Body - {{${i + 1}}}`,
+            type: i === 0 ? "User Name" : "Free Text",
+            field: i === 0 ? "contact_name" : "",
+            sample: "",
+          }));
       setTpl({
         ...data,
         user_access: data.user_access || "all",
         buttons: data.buttons || [],
-        variables: data.variables || [],
+        variables: seededVars,
         status: data.status || "draft",
       });
       const { data: s } = await API.get(`/wa/template/${id}/summary`);
@@ -54,12 +62,17 @@ export default function WaTemplateDetail() {
         name: tpl.name, body: tpl.body, applies_to: tpl.applies_to, phone_field: tpl.phone_field,
         lang: tpl.lang, header_type: tpl.header_type, category: tpl.category, footer: tpl.footer,
         user_access: tpl.user_access, buttons: tpl.buttons, variables: tpl.variables, status: tpl.status,
-        wa_template_name: tpl.wa_template_name,
+        wa_template_name: tpl.wa_template_name, header_media_url: tpl.header_media_url || "",
       });
       toast.success("Template saved");
       load();
     } catch (e) { toast.error(apiErr(e)); }
   };
+
+  const mediaFmt = (tpl?.wa_header_format || "").toUpperCase();
+  const isMediaHeader = ["IMAGE", "VIDEO", "DOCUMENT"].includes(mediaFmt)
+    || ["Image", "Video", "Document"].includes(tpl?.header_type);
+  const headerImg = tpl?.header_media_url || tpl?.wa_header_sample_url;
 
   if (!tpl) return <Spinner />;
   const SAMPLE = { "{{1}}": "Riya Sharma", "{{2}}": "HomeIVF", "{{3}}": "12 Jun" };
@@ -120,6 +133,14 @@ export default function WaTemplateDetail() {
             {HEADER_TYPES.map((o) => <option key={o}>{o}</option>)}
           </select>
         </Field>
+        {isMediaHeader && (
+          <Field label={`Header ${mediaFmt === "DOCUMENT" ? "Document" : mediaFmt === "VIDEO" ? "Video" : "Image"} URL`}>
+            <input className="hivf-input" disabled={!canEdit} data-testid="info-header-media-url"
+              placeholder={headerImg ? "Using the approved Meta media — paste a public URL to override" : "https://…public media URL"}
+              value={tpl.header_media_url || ""} onChange={(e) => set("header_media_url", e.target.value)} />
+            <p className="mt-1 text-[10px] text-slate-400">This template has a {mediaFmt.toLowerCase() || "media"} header. The approved Meta media is used automatically; override here if needed.</p>
+          </Field>
+        )}
         <Field label="Category">
           <select className="hivf-select" disabled={!canEdit} value={tpl.category || ""} onChange={(e) => set("category", e.target.value)}>
             <option value="">Select…</option><option>Marketing</option><option>Utility</option><option>Authentication</option>
@@ -172,6 +193,13 @@ export default function WaTemplateDetail() {
         <div>
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Live Preview</p>
           <div className="mt-2 rounded-xl border border-slate-100 bg-slate-50 p-4">
+            {isMediaHeader && (
+              <div className="mb-2" data-testid="wa-preview-header">
+                {mediaFmt === "IMAGE" && headerImg
+                  ? <img src={headerImg} alt="header" className="mb-1 h-32 w-full rounded-lg object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                  : <div className="mb-1 flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-slate-500 shadow-sm">📎 {mediaFmt === "DOCUMENT" ? "Document" : mediaFmt === "VIDEO" ? "Video" : "Media"} header</div>}
+              </div>
+            )}
             <div className="rounded-xl rounded-tl-sm bg-[#dcf8c6] p-3 text-sm text-slate-800 shadow-sm whitespace-pre-wrap" data-testid="wa-preview">{rendered || "Your message preview appears here…"}</div>
             {tpl.footer && <p className="mt-1 px-1 text-[11px] text-slate-400">{tpl.footer}</p>}
             {(tpl.buttons || []).length > 0 && (
@@ -239,9 +267,16 @@ function ButtonsTab({ tpl, set, canEdit, automations = [] }) {
 
 function VariablesTab({ tpl, set, canEdit, fieldOpts = [] }) {
   const vars = tpl.variables || [];
+  const needed = tpl.wa_body_var_count || 0;
   const upd = (i, k, v) => set("variables", vars.map((x, idx) => idx === i ? { ...x, [k]: v } : x));
   return (
     <div className="space-y-3" data-testid="variables-tab">
+      {needed > 0 && (
+        <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-[11px] text-sky-800" data-testid="variables-guide">
+          <p className="font-bold">This template needs {needed} variable{needed > 1 ? "s" : ""} ({Array.from({ length: needed }, (_, i) => `{{${i + 1}}}`).join(", ")}).</p>
+          <p className="mt-1">Map every variable below to a CRM field or a fixed text. Any variable left unmapped is sent as "-". <b>{`{{1}}`}</b> defaults to the lead's name. Mapping all of them is required for Meta to accept the send (otherwise you get error #132012).</p>
+        </div>
+      )}
       {vars.map((v, i) => (
         <div key={i} className="rounded-xl border border-slate-100 p-3">
           <div className="grid grid-cols-2 gap-2">

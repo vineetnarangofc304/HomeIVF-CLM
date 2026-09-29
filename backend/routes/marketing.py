@@ -196,6 +196,10 @@ async def _run_campaign(cid: int, user: dict):
             return
 
         wa_live = await wac.is_configured() if camp["channel"] == "whatsapp" else False
+        # Media-header templates: upload the header image to Meta ONCE and cache the reusable
+        # media id on the in-memory template so every recipient reuses it (no per-lead re-fetch).
+        if wa_live and (template.get("wa_header_format") or "").upper() in ("IMAGE", "VIDEO", "DOCUMENT"):
+            await wac.resolve_header_media(template)
         email_live = False
         if camp["channel"] == "email":
             from core import gmail_send as gm
@@ -250,7 +254,8 @@ async def _run_campaign(cid: int, user: dict):
                         await record_wa_outbound(lead_id=lead["id"], template_id=template["id"],
                             template_name=template["name"], sent_to=phone, body=body_prev,
                             created_by=f"Campaign: {camp['name']}", status="failed",
-                            source="campaign", error=res.get("error"), campaign_id=cid)
+                            source="campaign", error=res.get("error"),
+                            error_code=res.get("code"), campaign_id=cid)
                 else:
                     queued += 1
                     await db.outbound_queue.insert_one({"channel": "whatsapp", "lead_id": lead["id"],

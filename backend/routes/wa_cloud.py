@@ -1,6 +1,7 @@
 """WhatsApp Cloud API webhook (inbound) + admin endpoints (introspection / test)."""
 import json
 import re
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
@@ -343,6 +344,17 @@ async def wa_templates_sync(user: dict = Depends(require_roles("admin", "manager
                 return comp.get("text") or ""
         return ""
 
+    def _seed_vars(n):
+        out = []
+        for i in range(1, int(n or 0) + 1):
+            out.append({"name": "Body - {{" + str(i) + "}}",
+                        "type": "User Name" if i == 1 else "Free Text",
+                        "field": "contact_name" if i == 1 else "",
+                        "sample": ""})
+        return out
+
+    _HDR_LABEL = {"IMAGE": "Image", "VIDEO": "Video", "DOCUMENT": "Document", "TEXT": "Text"}
+
     created = updated = 0
     first_lang: dict = {}
     for t in approved:
@@ -352,16 +364,19 @@ async def wa_templates_sync(user: dict = Depends(require_roles("admin", "manager
         lang = (t.get("language") or "en").strip()
         cat = t.get("category")
         body = _body_text(t)
+        meta = wac.extract_template_meta(t.get("components"))
         if nm not in first_lang:
             first_lang[nm] = lang
             display = nm
         else:
             display = nm if first_lang[nm] == lang else f"{nm} ({lang})"
-        existing = await coll.find_one({"wa_template_name": nm, "lang": lang}, {"_id": 0, "id": 1})
+        existing = await coll.find_one({"wa_template_name": nm, "lang": lang}, {"_id": 0, "id": 1, "variables": 1})
         if existing:
-            await coll.update_one({"id": existing["id"]}, {"$set": {
-                "wa_template_name": nm, "lang": lang, "category": cat, "status": "APPROVED",
-                "channel": "whatsapp", "template_type": "whatsapp"}})
+            set_fields = {"wa_template_name": nm, "lang": lang, "category": cat, "status": "APPROVED",
+                          "channel": "whatsapp", "template_type": "whatsapp", **meta}
+            if not existing.get("variables") and meta["wa_body_var_count"]:
+                set_fields["variables"] = _seed_vars(meta["wa_body_var_count"])
+            await coll.update_one({"id": existing["id"]}, {"$set": set_fields})
             updated += 1
         else:
             tid = await next_id("template_whatsapp")
@@ -369,7 +384,9 @@ async def wa_templates_sync(user: dict = Depends(require_roles("admin", "manager
                 "id": tid, "name": display, "wa_template_name": nm, "lang": lang,
                 "category": cat, "status": "APPROVED", "channel": "whatsapp",
                 "template_type": "whatsapp", "body": body, "active": True,
-                "source": "meta_sync", "created_at": now_utc_str()})
+                "source": "meta_sync", "created_at": now_utc_str(),
+                "header_type": _HDR_LABEL.get(meta["wa_header_format"], "None"),
+                "variables": _seed_vars(meta["wa_body_var_count"]), **meta})
             created += 1
     return {"ok": True, "created": created, "updated": updated, "total_approved": len(approved)}
 
@@ -377,6 +394,53 @@ async def wa_templates_sync(user: dict = Depends(require_roles("admin", "manager
 class WaTestBody(BaseModel):
     to: str
     body: str = "Hello from HomeIVF CRM 👋"
+
+
+class WaPreviewBody(BaseModel):
+    lead_id: Optional[int] = None
+
+
+def _var_mapped(v: dict) -> bool:
+    ty = (v.get("type") or "").strip().lower()
+    return bool(v.get("field")) or ty in ("user name", "user phone") or bool(str(v.get("sample") or "").strip())
+
+
+@router.post("/admin/whatsapp/templates/{tid}/preview")
+async def wa_template_preview(tid: int, body: WaPreviewBody = WaPreviewBody(),
+                              user: dict = Depends(require_roles("admin", "manager"))):
+    """Build (WITHOUT sending) the exact parameter set that would go to Meta for a template —
+    header media + resolved body variables + readiness — so campaigns can be validated safely
+    before a real send. Uses a real lead if lead_id given, else a sample lead."""
+    t = await db.templates_whatsapp.find_one({"id": tid}, {"_id": 0})
+    if not t:
+        raise HTTPException(status_code=404, detail="Template not found")
+    lead = None
+    if body and body.lead_id:
+        lead = await db.leads.find_one({"id": body.lead_id}, {"_id": 0})
+    if not lead:
+        lead = {"id": 0, "contact_name": "Riya Sharma", "name": "Riya Sharma",
+                "phone": "919999999999", "mobile": "919999999999", "phone_digits": "9999999999"}
+    count = t.get("wa_body_var_count")
+    if count is None:
+        count = wac._maxvar(t.get("body"))
+    count = int(count or 0)
+    body_values = wac.build_body_values(lead, t, count) if count else []
+    vars_ = t.get("variables") or []
+    unmapped = sum(1 for i in range(count) if not (i < len(vars_) and _var_mapped(vars_[i])))
+    fmt = (t.get("wa_header_format") or "").upper()
+    is_media = fmt in ("IMAGE", "VIDEO", "DOCUMENT")
+    return {
+        "template": t.get("wa_template_name"),
+        "language": t.get("lang") or "en",
+        "linked": bool(t.get("wa_template_name")),
+        "header_format": fmt or None,
+        "header_media_url": (t.get("header_media_url") or t.get("wa_header_sample_url")) if is_media else None,
+        "body_var_count": count,
+        "body_values": body_values,
+        "url_button": t.get("wa_url_button"),
+        "unmapped_vars": unmapped,
+        "ready": unmapped == 0 and bool(t.get("wa_template_name")),
+    }
 
 
 @router.post("/admin/whatsapp/send-test")

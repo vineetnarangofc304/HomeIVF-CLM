@@ -646,6 +646,7 @@ async def send_whatsapp(lead_id: int, body: SendWhatsAppBody, user: dict = Depen
     send_status = "pending_api_credentials"
     send_note = "sends automatically once WhatsApp API is connected"
     wamid = None
+    send_code = None
     if live:
         res = await wac.send_lead_template(lead, template)
         if res.get("ok"):
@@ -654,6 +655,7 @@ async def send_whatsapp(lead_id: int, body: SendWhatsAppBody, user: dict = Depen
         else:
             send_status = "failed"
             send_note = f"WhatsApp send failed: {res.get('error')}"
+            send_code = res.get("code")
     await db.outbound_queue.insert_one({
         "channel": "whatsapp", "lead_id": lead_id, "template_id": template["id"],
         "template_name": template["name"], "phone": phone, "body": preview,
@@ -665,7 +667,8 @@ async def send_whatsapp(lead_id: int, body: SendWhatsAppBody, user: dict = Depen
     track = await record_wa_outbound(
         lead_id=lead_id, template_id=template["id"], template_name=template["name"],
         sent_to=phone, body=preview, created_by=user["name"], status=track_status,
-        wamid=wamid, source="manual", error=(send_note if send_status == "failed" else None))
+        wamid=wamid, source="manual", error=(send_note if send_status == "failed" else None),
+        error_code=(send_code if send_status == "failed" else None))
     # mirror into the lead's WhatsApp thread if one exists
     digits = re.sub(r"\D", "", phone)[-10:]
     if len(digits) >= 8:

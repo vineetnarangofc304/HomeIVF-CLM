@@ -65,7 +65,7 @@ async def update_template(channel: str, tid: int, body: dict, user: dict = Depen
         raise HTTPException(status_code=400, detail="Invalid channel")
     allowed = {"name", "subject", "body", "template_type", "status", "lang", "wa_template_name", "active",
                "applies_to", "phone_field", "header_type", "category", "footer", "user_access",
-               "buttons", "variables"}
+               "buttons", "variables", "header_media_url"}
     updates = {k: v for k, v in body.items() if k in allowed}
     res = await db[COLLECTIONS[channel]].update_one({"id": tid}, {"$set": updates})
     if res.matched_count == 0:
