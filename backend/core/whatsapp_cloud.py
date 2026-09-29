@@ -310,8 +310,41 @@ async def resolve_header_media(template: dict) -> Optional[dict]:
     return {"type": key, key: {"link": url}}
 
 
+async def ensure_template_meta(template: dict) -> dict:
+    """Self-heal: if a linked template record is missing its parsed Meta structure
+    (older sync, or never re-synced after this fix shipped), fetch the approved template
+    from Meta ONCE, enrich the in-memory dict + persist it. This makes campaign/manual/
+    automation sends build the correct header + body params even when the admin forgot to
+    click 'Sync from WhatsApp' after a deploy — removing the re-sync dependency that would
+    otherwise leave sends failing with Meta #132012."""
+    if template.get("wa_header_format") is not None or template.get("wa_body_var_count") is not None:
+        return template
+    wa_name = template.get("wa_template_name")
+    if not wa_name:
+        return template
+    data = await list_templates()
+    if data.get("error"):
+        return template
+    lang = (template.get("lang") or "").strip()
+    items = data.get("data") or []
+    match = next((t for t in items if (t.get("name") or "") == wa_name and (not lang or (t.get("language") or "") == lang)), None)
+    if not match:
+        match = next((t for t in items if (t.get("name") or "") == wa_name), None)
+    if not match:
+        return template
+    meta = extract_template_meta(match.get("components"))
+    template.update(meta)
+    try:
+        if template.get("id") is not None:
+            await db.templates_whatsapp.update_one({"id": template["id"]}, {"$set": meta})
+    except Exception:
+        pass
+    return template
+
+
 async def build_components(lead: dict, template: dict) -> list:
     """Assemble the exact Meta `components` array an approved template requires for a lead."""
+    await ensure_template_meta(template)
     components = []
     fmt = (template.get("wa_header_format") or "").upper()
     if fmt in ("IMAGE", "VIDEO", "DOCUMENT"):

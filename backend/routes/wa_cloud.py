@@ -414,6 +414,7 @@ async def wa_template_preview(tid: int, body: WaPreviewBody = WaPreviewBody(),
     t = await db.templates_whatsapp.find_one({"id": tid}, {"_id": 0})
     if not t:
         raise HTTPException(status_code=404, detail="Template not found")
+    await wac.ensure_template_meta(t)
     lead = None
     if body and body.lead_id:
         lead = await db.leads.find_one({"id": body.lead_id}, {"_id": 0})

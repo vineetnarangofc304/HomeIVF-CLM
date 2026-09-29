@@ -196,10 +196,12 @@ async def _run_campaign(cid: int, user: dict):
             return
 
         wa_live = await wac.is_configured() if camp["channel"] == "whatsapp" else False
-        # Media-header templates: upload the header image to Meta ONCE and cache the reusable
-        # media id on the in-memory template so every recipient reuses it (no per-lead re-fetch).
-        if wa_live and (template.get("wa_header_format") or "").upper() in ("IMAGE", "VIDEO", "DOCUMENT"):
-            await wac.resolve_header_media(template)
+        # Self-heal missing template structure, then upload any media header to Meta ONCE so
+        # every recipient reuses the same cached media id (no per-lead re-fetch / link expiry).
+        if wa_live:
+            await wac.ensure_template_meta(template)
+            if (template.get("wa_header_format") or "").upper() in ("IMAGE", "VIDEO", "DOCUMENT"):
+                await wac.resolve_header_media(template)
         email_live = False
         if camp["channel"] == "email":
             from core import gmail_send as gm
