@@ -180,6 +180,12 @@ export default function WhatsAppInbox() {
               <div className="mr-auto">
                 <p className="text-sm font-extrabold text-slate-800" data-testid="wa-thread-title">{active?.name || `Channel ${activeId}`}</p>
                 <p className="text-[11px] text-slate-400">{active?.whatsapp_number || active?.phone_digits || ""}</p>
+                {(active?.source_campaign || active?.ctwa_referral) && (
+                  <div className="mt-0.5 flex flex-wrap gap-1" data-testid="wa-thread-source">
+                    {active?.source_campaign && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-600" data-testid="wa-thread-campaign">📣 Campaign: {active.source_campaign}</span>}
+                    {active?.ctwa_referral && <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-600" data-testid="wa-thread-ad">📣 Ad: {active.ctwa_referral.headline || active.ctwa_referral.source_id || "Click-to-WhatsApp"}</span>}
+                  </div>
+                )}
               </div>
               <button data-testid="wa-interested-toggle" onClick={() => setCategory(active?.category === "interested" ? null : "interested")}
                 className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold ${active?.category === "interested" ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-500 hover:bg-slate-200"}`}>
@@ -212,9 +218,22 @@ export default function WhatsAppInbox() {
                     <div className={`relative max-w-md rounded-2xl px-3 py-2 text-sm shadow-sm ${out ? "rounded-br-md bg-[#DCF8C6] text-slate-800" : "rounded-bl-md bg-white text-slate-700"}`}>
                       {!out && <p className="mb-0.5 text-[10px] font-bold text-emerald-600">{m.author_name}</p>}
                       {m.reply_to && <div className="mb-1 rounded-lg border-l-2 border-emerald-400 bg-black/5 px-2 py-1 text-[11px] text-slate-500"><b>{m.reply_to.author}</b><br />{m.reply_to.body}</div>}
-                      {m.media_url && (m.media_type === "image"
-                        ? <img src={mediaSrc(m.media_url)} alt="attachment" className="mb-1 max-h-52 rounded-lg" />
-                        : <a href={mediaSrc(m.media_url)} target="_blank" rel="noreferrer" className="mb-1 flex items-center gap-1 text-[12px] font-bold text-[#357ABD] underline"><Paperclip size={13} /> {m.media_name || m.media_type || "attachment"}</a>)}
+                      {m.media_url && (
+                        m.media_type === "image" ? (
+                          <a href={mediaSrc(m.media_url)} target="_blank" rel="noreferrer" data-testid={`wa-media-image-${m.id}`}>
+                            <img src={mediaSrc(m.media_url)} alt="attachment" className="mb-1 max-h-56 rounded-lg" />
+                          </a>
+                        ) : m.media_type === "audio" ? (
+                          <audio controls src={mediaSrc(m.media_url)} className="mb-1 w-60 max-w-full" data-testid={`wa-media-audio-${m.id}`} />
+                        ) : m.media_type === "video" ? (
+                          <video controls src={mediaSrc(m.media_url)} className="mb-1 max-h-56 rounded-lg" data-testid={`wa-media-video-${m.id}`} />
+                        ) : (
+                          <a href={mediaSrc(m.media_url)} target="_blank" rel="noreferrer" download className="mb-1 flex items-center gap-1 text-[12px] font-bold text-[#357ABD] underline" data-testid={`wa-media-file-${m.id}`}><Paperclip size={13} /> {m.media_name || m.media_type || "attachment"}</a>
+                        )
+                      )}
+                      {m.media_url && m.media_type !== "document" && m.media_type !== "image" && (
+                        <a href={mediaSrc(m.media_url)} target="_blank" rel="noreferrer" download className="mb-1 flex items-center gap-1 text-[10px] font-semibold text-slate-400 hover:text-[#357ABD]" data-testid={`wa-media-download-${m.id}`}><Paperclip size={10} /> Download {m.media_name || ""}</a>
+                      )}
                       {m.body && <div className="chatter-body whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: m.body }} />}
                       <p className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${out ? "text-slate-500" : "text-slate-400"}`}>
                         {m.starred && <Star size={11} weight="fill" className="text-amber-500" />}

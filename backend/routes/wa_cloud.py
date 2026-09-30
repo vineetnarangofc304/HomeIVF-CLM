@@ -1,6 +1,8 @@
 """WhatsApp Cloud API webhook (inbound) + admin endpoints (introspection / test)."""
 import json
 import re
+import uuid
+import mimetypes
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -10,18 +12,61 @@ from pydantic import BaseModel
 from core import whatsapp_cloud as wac
 from core.db import db
 from core.security import require_roles
+from core.storage import put_object, APP_NAME
 from core.utils import log_message, next_id, now_utc_str, run_automation_by_id
 
 router = APIRouter(tags=["whatsapp-cloud"])
 
+_MEDIA_TYPES = ("image", "video", "audio", "document", "sticker")
+_KIND_LABEL = {"image": "📷 Photo", "video": "🎥 Video", "audio": "🎤 Voice note",
+               "document": "📄 Document", "sticker": "🌟 Sticker"}
+
+
+def _extract_media(m: dict):
+    """Pull the media object (image/video/audio/voice/document/sticker) out of an inbound
+    message → the media id + mime/filename/caption the CRM needs to fetch and store it."""
+    mtype = m.get("type")
+    if mtype not in _MEDIA_TYPES:
+        return None
+    obj = m.get(mtype) or {}
+    if not obj.get("id"):
+        return None
+    kind = {"image": "image", "sticker": "image", "video": "video",
+            "audio": "audio", "document": "document"}[mtype]
+    return {"media_id": obj["id"], "mime_type": obj.get("mime_type"),
+            "filename": obj.get("filename"), "caption": obj.get("caption"),
+            "voice": bool(obj.get("voice")), "kind": kind, "wa_type": mtype}
+
+
+async def _store_inbound_media(media: dict) -> dict:
+    """Download the media from Meta and persist it to object storage; returns the
+    wa_message media fields (media_url/media_type/media_name/mime_type) or {} on failure."""
+    dl = await wac.download_media(media["media_id"])
+    if not dl.get("ok"):
+        return {}
+    ctype = (media.get("mime_type") or dl.get("mime_type") or "application/octet-stream")
+    ext = mimetypes.guess_extension(ctype.split(";")[0].strip()) or (".oga" if media.get("voice") else ".bin")
+    path = f"{APP_NAME}/wa/{uuid.uuid4()}{ext}"
+    try:
+        res = await put_object(path, dl["data"], ctype)
+    except Exception:
+        return {}
+    name = media.get("filename") or (f"voice-note{ext}" if media.get("voice") else f"{media['kind']}{ext}")
+    return {"media_url": f"/api/whatsapp/media?path={res['path']}",
+            "media_type": media["kind"], "media_name": name, "mime_type": ctype}
+
 
 async def _next_channel_id() -> int:
-    """Allocate a wa_channel id, self-healing the counter to max(existing id)
-    on first use so auto-created inbound threads never collide with migrated ids."""
+    """Allocate a wa_channel id, self-healing the counter to max(existing id) so
+    auto-created inbound threads never collide with migrated/higher ids (a drifted
+    counter otherwise raises DuplicateKeyError and silently drops inbound messages
+    from every new number)."""
+    mx = await db.wa_channels.find_one({}, sort=[("id", -1)], projection={"id": 1})
+    max_id = int((mx or {}).get("id") or 0)
     cur = await db.counters.find_one({"_id": "wa_channel"})
-    if not cur or "seq" not in cur:
-        mx = await db.wa_channels.find_one({}, sort=[("id", -1)], projection={"id": 1})
-        await db.counters.update_one({"_id": "wa_channel"}, {"$set": {"seq": int((mx or {}).get("id") or 0)}}, upsert=True)
+    seq = int((cur or {}).get("seq") or 0)
+    if max_id > seq:
+        await db.counters.update_one({"_id": "wa_channel"}, {"$set": {"seq": max_id}}, upsert=True)
     return await next_id("wa_channel")
 
 
@@ -114,6 +159,18 @@ async def wa_webhook(request: Request):
                         br = (m.get("interactive") or {}).get("button_reply") or {}
                         reply_title, reply_id = br.get("title"), br.get("id")
                     text = (m.get("text") or {}).get("body") or reply_title or f"[{mtype}]"
+                    # Inbound media (photo / document / report / voice note / video / sticker):
+                    # download from Meta + store in object storage so it's viewable/downloadable
+                    # on the CRM chat screen. Caption (if any) becomes the message text.
+                    media = _extract_media(m)
+                    media_fields = {}
+                    chatter_text = text
+                    if media:
+                        media_fields = await _store_inbound_media(media)
+                        cap = media.get("caption")
+                        text = cap or ""
+                        chatter_text = cap or _KIND_LABEL.get(media["kind"], "[media]")
+                    referral = m.get("referral") or None
                     digits = re.sub(r"\D", "", frm or "")[-10:]
                     # mirror into a WhatsApp thread for this number — auto-create one
                     # if it doesn't exist yet so inbound always shows in the 2-way inbox.
@@ -131,23 +188,42 @@ async def wa_webhook(request: Request):
                             "id": await next_id("wa_message"), "channel_id": ch["id"], "body": text,
                             "author_name": ch.get("name") or frm, "date": now,
                             "message_type": "comment", "direction": "inbound", "status": "received",
-                            "wamid": m.get("id"),
+                            "wamid": m.get("id"), **media_fields,
                         })
-                        await db.wa_channels.update_one({"id": ch["id"]}, {"$set": {"last_message_date": now}, "$inc": {"unread_count": 1}})
+                        chset = {"last_message_date": now}
+                        # Click-to-WhatsApp ad referral → record which ad/campaign the patient
+                        # came from, so it shows on the chat header.
+                        if referral:
+                            chset["ctwa_referral"] = {
+                                "source_type": referral.get("source_type"), "source_id": referral.get("source_id"),
+                                "source_url": referral.get("source_url"), "headline": referral.get("headline"),
+                                "body": referral.get("body"), "ctwa_clid": referral.get("ctwa_clid"),
+                                "media_type": referral.get("media_type"), "at": now}
+                        await db.wa_channels.update_one({"id": ch["id"]}, {"$set": chset, "$inc": {"unread_count": 1}})
                     # log to a matching lead's chatter
                     if len(digits) >= 8:
                         lead = await db.leads.find_one({"phone_digits": digits}, sort=[("write_date", -1)])
                         if lead:
-                            await log_message(lead["id"], f"💬 Inbound WhatsApp from {frm}: {text[:500]}", subtype="comment")
+                            await log_message(lead["id"], f"💬 Inbound WhatsApp from {frm}: {chatter_text[:500]}", subtype="comment")
+                            if referral:
+                                await log_message(lead["id"],
+                                    f"📣 Lead arrived via Click-to-WhatsApp ad: <b>{referral.get('headline') or referral.get('source_id') or 'ad'}</b>",
+                                    subtype="comment", extra={"kind": "ctwa_referral", "referral": chset.get("ctwa_referral") if ch else None})
                             # Case 5 — mark the most recent outbound template to this lead as Replied
                             last = await db.wa_tracking.find_one(
                                 {"lead_id": lead["id"], "status": {"$in": ["sent", "delivered", "read"]}},
-                                {"_id": 0, "id": 1, "template_id": 1}, sort=[("id", -1)])
+                                {"_id": 0, "id": 1, "template_id": 1, "campaign_id": 1}, sort=[("id", -1)])
                             if last:
                                 await db.wa_tracking.update_one(
                                     {"id": last["id"]},
                                     {"$set": {"status": "replied", "status_at": now},
                                      "$push": {"status_history": {"status": "replied", "at": now}}})
+                                # Attribute which marketing CAMPAIGN this reply belongs to → show on chat header
+                                if last.get("campaign_id") and ch:
+                                    camp = await db.campaigns.find_one({"id": last["campaign_id"]}, {"_id": 0, "name": 1})
+                                    if camp:
+                                        await db.wa_channels.update_one({"id": ch["id"]},
+                                            {"$set": {"source_campaign": camp.get("name"), "source_campaign_id": last["campaign_id"]}})
                             # Case 5 — Quick Reply → capture + run the button's mapped automation
                             if reply_title or reply_id:
                                 tmpl = None

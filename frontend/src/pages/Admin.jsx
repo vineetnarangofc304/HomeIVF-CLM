@@ -205,6 +205,7 @@ function SystemHealthTab() {
 function UsersTab({ isAdmin }) {
   const [users, setUsers] = useState(null);
   const [show, setShow] = useState(false);
+  const [editUser, setEditUser] = useState(null);
   const [form, setForm] = useState({ name: "", email: "", password: "", role: "caller" });
   const { refreshCatalogs } = useCatalogs();
 
@@ -269,6 +270,7 @@ function UsersTab({ isAdmin }) {
               </td>
               {isAdmin && (
                 <td className="px-2 py-2">
+                  <button className="mr-2 text-xs font-bold text-[#4A90E2]" data-testid={`edit-user-${u.id}`} onClick={() => setEditUser(u)}>Edit</button>
                   <button className="mr-2 text-xs font-bold text-[#357ABD]" onClick={() => { const p = window.prompt(`New password for ${u.name}:`); if (p) patch(u.id, { password: p }); }}>Reset pwd</button>
                   <button className="mr-2 text-xs font-bold text-slate-400" onClick={() => patch(u.id, { active: !u.active })}>{u.active ? "Deactivate" : "Activate"}</button>
                   <button className="text-xs font-bold text-rose-500" data-testid={`delete-user-${u.id}`} onClick={() => remove(u)}>Delete</button>
@@ -293,6 +295,34 @@ function UsersTab({ isAdmin }) {
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" onClick={() => setShow(false)} className="hivf-btn-secondary">Cancel</button>
               <button data-testid="user-create-submit" type="submit" className="hivf-btn-primary">Create</button>
+            </div>
+          </form>
+        </div>
+      )}
+      {editUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setEditUser(null)}>
+          <form data-testid="edit-user-modal" onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await API.patch(`/users/${editUser.id}`, { name: editUser.name, email: editUser.email, role: editUser.role });
+                toast.success("User updated");
+                setEditUser(null); load(); refreshCatalogs();
+              } catch (err) { toast.error(apiErr(err)); }
+            }}
+            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+            <h3 className="font-display text-lg font-extrabold">Edit User</h3>
+            <div className="mt-4 space-y-3">
+              <input data-testid="edit-user-name" required className="hivf-input" placeholder="Full name" value={editUser.name || ""} onChange={(e) => setEditUser((u) => ({ ...u, name: e.target.value }))} />
+              <input data-testid="edit-user-email" required type="email" className="hivf-input" placeholder="Email" value={editUser.email || ""} onChange={(e) => setEditUser((u) => ({ ...u, email: e.target.value }))} />
+              <select data-testid="edit-user-role" className="hivf-select w-full" value={editUser.role} onChange={(e) => setEditUser((u) => ({ ...u, role: e.target.value }))}>
+                <option value="caller">Caller</option><option value="manager">Manager</option><option value="admin">Admin</option>
+              </select>
+              <p className="text-[11px] text-slate-400">To change the password, use <b>Reset pwd</b> on the user row.</p>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setEditUser(null)} className="hivf-btn-secondary">Cancel</button>
+              <button data-testid="edit-user-submit" type="submit" className="hivf-btn-primary">Save Changes</button>
             </div>
           </form>
         </div>

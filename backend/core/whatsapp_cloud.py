@@ -115,6 +115,33 @@ async def upload_media(data: bytes, content_type: str) -> dict:
     return {"ok": False, "error": (j.get("error") or {}).get("message", str(j))}
 
 
+async def download_media(media_id: str) -> dict:
+    """Fetch INBOUND media bytes from Meta by media id (images, documents/reports, voice
+    notes, video, stickers a patient sends). Two-step per Meta's API: GET /{media_id} → a
+    short-lived CDN url + mime_type, then GET that url WITH the Bearer token (the CDN requires
+    auth) → raw bytes. Returned bytes are stored in object storage for CRM viewing/download."""
+    c = await get_config()
+    if not c.get("access_token"):
+        return {"ok": False, "error": "WhatsApp Cloud API not configured"}
+    ver = c.get("graph_api_version") or GRAPH_VERSION
+    try:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=True) as cl:
+            meta = await cl.get(f"https://graph.facebook.com/{ver}/{media_id}",
+                                params={"access_token": c["access_token"]})
+            mj = meta.json()
+            url = mj.get("url")
+            if not url:
+                return {"ok": False, "error": (mj.get("error") or {}).get("message", "no media url")}
+            r = await cl.get(url, headers={"Authorization": f"Bearer {c['access_token']}"})
+        if r.status_code >= 400:
+            return {"ok": False, "error": f"media fetch failed ({r.status_code})"}
+        ctype = (mj.get("mime_type") or r.headers.get("content-type", "")).split(";")[0].strip() or "application/octet-stream"
+        return {"ok": True, "data": r.content, "mime_type": ctype,
+                "file_size": mj.get("file_size"), "sha256": mj.get("sha256")}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
 async def send_media(to: str, mtype: str, link: str = None, media_id: str = None, caption: str = "", filename: str = "") -> dict:
     """Send an image/video/document message via Cloud API by Meta media id or hosted link."""
     mt = (mtype or "document").lower()
