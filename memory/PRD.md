@@ -1,5 +1,14 @@
 # HomeIVF CRM — PRD
 
+## Bug fix (2026-09-30) — Per-template analytics ("Ad Messages") + green badge + approval flow vanished after WhatsApp sync — DONE, testing_agent-verified (iter92: frontend 100%)
+- **User:** "analytics available in the marketing campaign section for each campaign and in the templates section seem to have gone."
+- **Root cause:** the WhatsApp template **sync stored `status="APPROVED"` (uppercase)**, but the UI keys three things off lowercase `"approved"`: the per-template **"Ad Messages"** analytics box (`WaTemplateDetail.jsx` — renders only when `tpl.status === "approved" && summary`), the green **Approved** badge on `Templates.jsx` cards, and the 3-step **approval flow** highlight. So every synced template (54 of 57) silently lost all three.
+- **Marketing side:** investigated — per-campaign analytics (Total/Sent/Delivered/Read/Replies/Queued/Failed + progress + failures link) are fully present in `Marketing.jsx` and were NOT removed (testing_agent confirmed they render). The user's "marketing" mention was the same casing perception; nothing was broken there.
+- **Fix:** `routes/wa_cloud.py` sync now writes `status="approved"`; `server.py` startup runs an idempotent migration `update_many({status:"APPROVED"} → "approved")` (ran in preview: 54 normalized → DB now 57 approved / 4 draft, zero uppercase); frontend defensively lowercases status in `WaTemplateDetail.jsx` (load) + `Templates.jsx` (badge).
+- **Verified iter92:** 57 green approved badges / 0 amber; template 106 detail shows `ad-messages-box` + count + approval flow 'approved' active + header-media field + variables guide; draft template correctly hides the box; marketing campaign card shows all per-campaign stats.
+- **⚠️ Production:** the startup migration auto-fixes existing prod templates on the next successful REDEPLOY (still blocked by the Emergent ECR capacity issue — see entry below).
+
+
 ## Bug fix (2026-09-29) — WhatsApp campaigns FAIL with Meta #132012 (template params/header not sent) — DONE, testing_agent-verified (iter91: backend 100% 8/8 / frontend 100%)
 - **User (production):** ran the "Test Fund" WhatsApp campaign (approved+synced template `fund_issue_users`) → all 8 recipients FAILED. Meta errors: #132012 "Parameter format does not match format in the created template" (7×) + #131009 "Parameter value is not valid" (1×, a malformed `00919024732761` number).
 - **Root cause:** the campaign/lead/automation sender only ever substituted `{{1}}`→lead name and sent **nothing else**. But `fund_issue_users` has an **IMAGE header** (never attached → #132012), and **51 of 54 approved templates use body variables {{1}}..{{7}}** — so almost every template send was structurally wrong, not just this one. `{{1}}`-only param count mismatched the approved template's real variable count.

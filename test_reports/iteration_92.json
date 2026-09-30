@@ -1,0 +1,22 @@
+{
+  "summary": "Frontend-only UI regression verification for the WhatsApp template status casing fix. All 4 scenarios PASS: (1) Templates page shows 57 green 'approved' badges (bg-emerald-50/text-emerald-600) and 0 amber — matching the DB migration counts (57 approved + 4 draft). (2) Template detail /templates/whatsapp/106 renders ad-messages-box (data-testid=ad-messages-box) with count 0 (ad-messages-count) visible, approval-flow renders all three steps (draft, pending, approved) with 'approved' as active/highlighted, info-header-media-url input is present, and variables-guide renders after clicking the Variables tab ('This template needs 3 variables ...'). (3) Draft template /templates/whatsapp/1 (Conversation Reviver, status=draft): ad-messages-box is correctly NOT rendered — gate works; approval-flow shows 'draft' active. (4) Marketing /marketing shows the one WhatsApp campaign 'dafa' with all per-campaign stats (Total, Sent, Delivered, Read, Replies, Queued, Failed) plus the progress bar; per-campaign analytics are present. No live sends were triggered.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Marketing progress bar element does not expose role=progressbar or a data-testid; consider adding data-testid=campaign-progress-bar for future testability (only 1 campaign present so failure-link path with real failures could not be exercised)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped per request)", "frontend": "100%"},
+  "test_credentials": "admin@homeivf.com / HomeIVF@2026 (login returns access_token; stored in localStorage.hivf_token)",
+  "seed_data_creation": "None. Read/verify-only per agent-to-agent note (LIVE WhatsApp Business account).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Templates DB has 57 approved + 4 draft WhatsApp templates. Draft template ids: 1, 91, 92, 93. Approved templates with IMAGE header for detail testing: 106 (3 body vars), 239 (0 vars). All approved-badge styling uses tailwind bg-emerald-50 + text-emerald-600. The variables-guide only renders after switching to the Variables tab. Do NOT trigger campaign Send / send_whatsapp / send-test — production WhatsApp Business is connected.",
+  "rca of the issue": "N/A — this iteration was regression re-verification of the previously-fixed status casing bug. Fix confirmed working end-to-end in the UI."
+}

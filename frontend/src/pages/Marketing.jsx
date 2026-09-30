@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Plus, Trash, PaperPlaneTilt, WhatsappLogo, EnvelopeSimple, Users, Megaphone,
-  Pause, PencilSimple, Eye, ArrowClockwise, WarningCircle, CheckCircle, ChatCircleDots,
+  Pause, PencilSimple, Eye, ArrowClockwise, WarningCircle, CheckCircle, ChatCircleDots, ChartBar,
 } from "@phosphor-icons/react";
 import { API, apiErr, fmtDate } from "../lib/api";
 import { useCatalogs } from "../context/AuthContext";
@@ -102,8 +103,11 @@ function Stat({ label, value, tone }) {
 }
 
 function CampaignCard({ c, onSend, onPause, onDelete, onEdit, onFailures }) {
+  const navigate = useNavigate();
   const running = c.status === "in_progress" || c.status === "sending";
   const isWa = c.channel === "whatsapp";
+  const hasReport = isWa && !!c.template_id;
+  const openReport = () => { if (hasReport) navigate(`/templates/whatsapp/${c.template_id}`); };
   const progress = c.progress ?? 0;
   return (
     <div className="hivf-card flex flex-col p-4" data-testid={`campaign-card-${c.id}`}>
@@ -117,7 +121,9 @@ function CampaignCard({ c, onSend, onPause, onDelete, onEdit, onFailures }) {
 
       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
         <span className="rounded-md bg-slate-50 px-1.5 py-0.5 font-semibold text-slate-500">{isWa ? "WhatsApp" : "Email"}</span>
-        {c.template_name && <span className="rounded-md bg-slate-50 px-1.5 py-0.5 font-semibold text-slate-500">Template: {c.template_name}</span>}
+        {c.template_name && (hasReport
+          ? <button onClick={openReport} className="rounded-md bg-slate-50 px-1.5 py-0.5 font-semibold text-[#357ABD] hover:underline" data-testid={`campaign-template-link-${c.id}`}>Template: {c.template_name}</button>
+          : <span className="rounded-md bg-slate-50 px-1.5 py-0.5 font-semibold text-slate-500">Template: {c.template_name}</span>)}
       </div>
       <p className="mt-1.5 text-[11px] text-slate-400"><span className="font-semibold text-slate-500">Trigger:</span> {c.trigger_desc || "All active leads"}</p>
 
@@ -151,6 +157,12 @@ function CampaignCard({ c, onSend, onPause, onDelete, onEdit, onFailures }) {
       {c.failed > 0 && (
         <button onClick={onFailures} className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-rose-500 hover:underline" data-testid={`campaign-failures-${c.id}`}>
           <WarningCircle size={13} /> View {c.failed} failure{c.failed > 1 ? "s" : ""} & reasons
+        </button>
+      )}
+
+      {hasReport && (
+        <button onClick={openReport} className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-[#357ABD] hover:underline" data-testid={`campaign-report-${c.id}`}>
+          <ChartBar size={13} /> View detailed report
         </button>
       )}
 
