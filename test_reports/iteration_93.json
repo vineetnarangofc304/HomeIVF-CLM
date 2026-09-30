@@ -1,0 +1,16 @@
+{
+  "summary": "Frontend-only click-through verification for Marketing → WhatsApp template detailed report. Logged in as admin, opened /marketing, verified campaign 'dafa' (id=12) card showing WhatsApp badge + 'Template: Appointment Booking 2' link (data-testid=campaign-template-link-12) + 'View detailed report' link (data-testid=campaign-report-12). Both links navigate to /templates/whatsapp/106 which renders the Ad Messages box (data-testid=ad-messages-box) with count (ad-messages-count = 0). Clicking the ad-messages-box navigates to /templates/whatsapp/106/messages showing wa-message-list (empty state 'No messages sent yet'). Regression: campaign-stat-total and campaign-stat-sent still render on card. NO Send buttons were clicked (live WA account).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/test_reports/browser_iter_marketing.png", "/app/test_reports/browser_iter_template_detail.png", "/app/test_reports/browser_iter_message_list.png"],
+  "action_items": [],
+  "critical_code_review_comments": [],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a", "frontend": "100%"},
+  "test_credentials": "admin@homeivf.com / HomeIVF@2026",
+  "seed_data_creation": "None - existing campaign 'dafa' (id=12) linked to template 106 was used.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Click-through from Marketing campaign card to WhatsApp template detail (Ad Messages) and further to message log verified end-to-end. Campaign id=12 'dafa' → template id=106 'Appointment Booking 2'. All 5 features in review request passed.",
+  "rca of the issue": "N/A - no issues found."
+}

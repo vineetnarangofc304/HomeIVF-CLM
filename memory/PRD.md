@@ -1,5 +1,11 @@
 # HomeIVF CRM — PRD
 
+## Feature (2026-09-30) — Marketing campaign → template detailed-report click-through — DONE, testing_agent-verified (iter93: frontend 100%)
+- **User:** wanted each Marketing campaign to click through to its linked WhatsApp template's detailed reporting (the "Ad Messages" report now visible on the template page).
+- **Built (`Marketing.jsx`):** `CampaignCard` now uses `useNavigate`; for WhatsApp campaigns with a linked template it renders a clickable **"Template: <name>"** badge (`campaign-template-link-<id>`) and a **"View detailed report"** link (`campaign-report-<id>`), both navigating to `/templates/whatsapp/<template_id>` → Ad Messages box → message log (`/templates/whatsapp/<id>/messages`). Report link is hidden for campaigns with no linked template.
+- **Verified iter93:** campaign 'dafa' (id 12) → template 106 → ad-messages-box → message log; per-campaign stat regression intact. Lands on production after the (still-blocked) redeploy.
+
+
 ## Bug fix (2026-09-30) — Per-template analytics ("Ad Messages") + green badge + approval flow vanished after WhatsApp sync — DONE, testing_agent-verified (iter92: frontend 100%)
 - **User:** "analytics available in the marketing campaign section for each campaign and in the templates section seem to have gone."
 - **Root cause:** the WhatsApp template **sync stored `status="APPROVED"` (uppercase)**, but the UI keys three things off lowercase `"approved"`: the per-template **"Ad Messages"** analytics box (`WaTemplateDetail.jsx` — renders only when `tpl.status === "approved" && summary`), the green **Approved** badge on `Templates.jsx` cards, and the 3-step **approval flow** highlight. So every synced template (54 of 57) silently lost all three.
