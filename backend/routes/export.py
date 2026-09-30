@@ -32,7 +32,7 @@ COLUMNS = [
     ("ads_campaign_name", "Ads Campaign"), ("ads_name", "Ad Name"),
     ("utm_source", "UTM Source"), ("utm_medium", "UTM Medium"), ("utm_campaign", "UTM Campaign"),
     ("priority", "Priority"), ("follow_up_date", "Follow-up Date"), ("follow_up_time", "Follow-up Time"),
-    ("follow_up_tag", "Follow-up Tag"), ("_status", "Status"), ("_lost", "Lost Reason"),
+    ("follow_up_tag", "Follow-up Tag"), ("total_follow_ups", "Total Follow-ups"), ("_status", "Status"), ("_lost", "Lost Reason"),
     ("is_duplicate", "Duplicate?"), ("duplicate_of", "Duplicate Of"),
     ("facebook_lead", "Facebook Lead"), ("fb_form_name", "FB Form"),
     ("create_date_ist", "Created (IST)"), ("write_date", "Last Updated"), ("_custom", "Q&A / Custom Fields"),

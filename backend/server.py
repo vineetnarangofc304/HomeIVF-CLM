@@ -579,6 +579,30 @@ async def _ensure_indexes():
             logger.info(f"Normalized {r.modified_count} WhatsApp template statuses APPROVED->approved")
     except Exception as e:
         logger.warning(f"template status normalize skipped: {str(e)[:160]}")
+    # One-time (idempotent) backfill of the precomputed total_follow_ups counter (ALL follow-ups
+    # logged per lead) so the Leads / Follow-ups list column + numeric filter work WITHOUT an
+    # on-the-fly $lookup over ~120k leads. Kept in sync live by _sync_lead_followup(). Guarded by
+    # a settings flag so it runs exactly once.
+    try:
+        if not await db.settings.find_one({"key": "follow_up_count_v1"}):
+            from pymongo import UpdateOne
+            counts = await db.follow_ups.aggregate(
+                [{"$group": {"_id": "$lead_id", "n": {"$sum": 1}}}], allowDiskUse=True).to_list(None)
+            ops, n = [], 0
+            for c in counts:
+                if c["_id"] is None:
+                    continue
+                ops.append(UpdateOne({"id": c["_id"]}, {"$set": {"total_follow_ups": c["n"]}}))
+                if len(ops) >= 1000:
+                    await db.leads.bulk_write(ops, ordered=False); n += len(ops); ops = []
+            if ops:
+                await db.leads.bulk_write(ops, ordered=False); n += len(ops)
+            await db.settings.update_one({"key": "follow_up_count_v1"},
+                                         {"$set": {"key": "follow_up_count_v1", "done": True}}, upsert=True)
+            if n:
+                logger.info(f"Backfilled total_follow_ups on {n} leads")
+    except Exception as e:
+        logger.warning(f"follow-up count backfill skipped: {str(e)[:160]}")
     logger.info("Index ensure pass complete")
 
 

@@ -16,6 +16,7 @@ export default function FollowUps() {
   const navigate = useNavigate();
   const { catalogs, tagById, userById } = useCatalogMaps();
   const [tab, setTab] = useState("today");
+  const [minFu, setMinFu] = useState("");
   const [leads, setLeads] = useState(null);
   const [activities, setActivities] = useState([]);
   const [counts, setCounts] = useState({});
@@ -30,13 +31,15 @@ export default function FollowUps() {
 
   const load = useCallback(async () => {
     setLeads(null);
+    const leadParams = { follow_up: tab, limit: 100, sort: "follow_up_date", order: "asc" };
+    if (minFu) leadParams.min_followups = minFu;
     const [{ data: l }, { data: a }] = await Promise.all([
-      API.get("/leads", { params: { follow_up: tab, limit: 100, sort: "follow_up_date", order: "asc" } }),
+      API.get("/leads", { params: leadParams }),
       API.get("/activities", { params: { when: tab === "upcoming" ? "upcoming" : tab, scope: "my" } }),
     ]);
     setLeads(l);
     setActivities(a.items);
-  }, [tab]);
+  }, [tab, minFu]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -77,13 +80,17 @@ export default function FollowUps() {
         </div>
       </div>
 
-      <div className="mt-5 flex gap-2">
+      <div className="mt-5 flex flex-wrap items-center gap-2">
         {TABS.map(([k, label, color]) => (
           <button key={k} data-testid={`followup-tab-${k}`} onClick={() => setTab(k)}
             className={`rounded-full border px-4 py-2 text-sm font-bold transition-colors ${tab === k ? "border-[#4A90E2] bg-[#4A90E2]/10 " + color : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"}`}>
             {label} {counts[k] != null && <span className="ml-1 rounded-full bg-white px-1.5 text-xs">{counts[k]}</span>}
           </button>
         ))}
+        <div className="flex-1" />
+        <input data-testid="followup-min-followups" type="number" min="0" placeholder="Min Follow-ups"
+          className="hivf-select !w-40 !py-1.5 text-xs" value={minFu} onChange={(e) => setMinFu(e.target.value)}
+          title="Show only leads with at least this many total follow-ups" />
       </div>
 
       {activities.length > 0 && (
@@ -118,6 +125,7 @@ export default function FollowUps() {
                 <th className="px-2 py-2.5">Follow Date</th>
                 <th className="px-2 py-2.5">Follow Time</th>
                 <th className="px-2 py-2.5">Status</th>
+                <th className="px-2 py-2.5">Total FU</th>
                 <th className="px-2 py-2.5">FU Tag</th>
                 <th className="px-2 py-2.5">Stage</th>
                 <th className="px-2 py-2.5">Tags</th>
@@ -141,6 +149,9 @@ export default function FollowUps() {
                       : "bg-[#4A90E2]/10 text-[#357ABD]"}`}>
                       {l.follow_up_status || "Pending"}
                     </span>
+                  </td>
+                  <td className="px-2 py-2" data-testid={`followup-total-${l.id}`}>
+                    <span className="rounded-full bg-[#4A90E2]/10 px-2 py-0.5 text-[11px] font-bold text-[#357ABD]">{l.total_follow_ups || 0}</span>
                   </td>
                   <td className="px-2 py-2 text-slate-500">{l.follow_up_tag || "—"}</td>
                   <td className="px-2 py-2"><StageBadge stage={l.lead_stage} /></td>

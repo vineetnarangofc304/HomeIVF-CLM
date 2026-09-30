@@ -13,6 +13,7 @@ const FILTER_DEFS = [
   { key: "source_lead", label: "Source" },
   { key: "follow_up", label: "Follow-up" },
   { key: "follow_up_tag", label: "FU Tag" },
+  { key: "min_followups", label: "Min Follow-ups" },
   { key: "active", label: "Status" },
   { key: "date_from", label: "From" },
   { key: "date_to", label: "To" },
@@ -43,6 +44,7 @@ const ALL_COLUMNS = [
   { key: "lead_stage", label: "Lead Stage", sort: "lead_stage" },
   { key: "tags", label: "Tags" },
   { key: "follow_up_date", label: "Follow-up", sort: "follow_up_date" },
+  { key: "total_follow_ups", label: "Total Follow-up" },
   { key: "source_lead", label: "Source", sort: "source_lead" },
   { key: "create_date", label: "Created", sort: "create_date" },
   { key: "campaign_name", label: "Campaign" },
@@ -83,6 +85,7 @@ function LeadCell({ colKey, l, tagById, userById }) {
     </span>
   ) : "—";
   if (colKey === "create_date") return <span className="text-slate-500">{fmtDate(l.create_date)}</span>;
+  if (colKey === "total_follow_ups") return <span className="font-semibold text-slate-700">{l.total_follow_ups || 0}</span>;
   return <span className="text-slate-500">{l[colKey] || "—"}</span>;
 }
 
@@ -115,7 +118,7 @@ export default function Leads() {
   const filterParams = useMemo(() => {
     const obj = {};
     ["search", "lead_stage", "tags", "user_id", "source_lead", "follow_up", "active", "date_from", "date_to",
-      "stage_id", "follow_up_tag", "campaign_name", "ads_platform", "utm_source", "utm_medium", "utm_campaign", "state_name", "city", "lost_reason_id", "duplicate", "scope"].forEach((k) => {
+      "stage_id", "follow_up_tag", "campaign_name", "ads_platform", "utm_source", "utm_medium", "utm_campaign", "state_name", "city", "lost_reason_id", "duplicate", "scope", "min_followups"].forEach((k) => {
       const v = params.get(k);
       if (v) obj[k] = v;
     });
@@ -351,6 +354,9 @@ export default function Leads() {
             <option value="">FU Tag: All</option>
             {(catalogs?.follow_up_tag || []).map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}
           </select>
+          <input data-testid="filter-min-followups" type="number" min="0" placeholder="Min Follow-ups"
+            className="hivf-select !w-36" value={params.get("min_followups") || ""}
+            onChange={(e) => setParam("min_followups", e.target.value)} title="Show leads with at least this many follow-ups" />
           <select data-testid="filter-active" className="hivf-select" value={params.get("active") || "true"} onChange={(e) => setParam("active", e.target.value)}>
             <option value="true">Active</option>
             <option value="false">Lost / Archived</option>
@@ -506,7 +512,7 @@ export default function Leads() {
       )}
 
       {showCreate && <CreateLeadModal onClose={() => setShowCreate(false)} onCreated={(l) => { setShowCreate(false); navigate(`/leads/${l.id}`); }} catalogs={catalogs} />}
-      {showExport && <ExportModal onClose={() => setShowExport(false)} />}
+      {showExport && <ExportModal onClose={() => setShowExport(false)} filterParams={filterParams} activeChips={activeChips} />}
       {promote && <PromoteModal lead={promote} onClose={() => setPromote(null)} onDone={() => { setPromote(null); load(); }} />}
     </div>
   );
@@ -641,17 +647,26 @@ function CreateLeadModal({ onClose, onCreated, catalogs }) {
 }
 
 
-function ExportModal({ onClose }) {
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+function ExportModal({ onClose, filterParams = {}, activeChips = [] }) {
+  const [from, setFrom] = useState(filterParams.date_from || "");
+  const [to, setTo] = useState(filterParams.date_to || "");
   const [busy, setBusy] = useState(false);
+
+  // How many filters (besides bucket/scope which always exist) are currently applied — so the
+  // user knows the export respects the on-screen filters.
+  const appliedCount = activeChips.length;
 
   const run = async () => {
     setBusy(true);
     try {
-      const qs = new URLSearchParams({ bucket: "pipeline", active: "all" });
-      if (from) qs.set("date_from", from);
-      if (to) qs.set("date_to", to);
+      // Start from the page's LIVE filters (tags, stage, source, caller, utm, follow-up, etc.)
+      // so the Excel matches exactly what's on screen — then let the modal's date pickers
+      // override the range.
+      const qs = new URLSearchParams();
+      Object.entries(filterParams).forEach(([k, v]) => { if (v) qs.set(k, String(v)); });
+      qs.set("bucket", "pipeline");
+      if (from) qs.set("date_from", from); else qs.delete("date_from");
+      if (to) qs.set("date_to", to); else qs.delete("date_to");
       const res = await API.get(`/export/leads.xlsx?${qs.toString()}`, { responseType: "blob" });
       const blobUrl = URL.createObjectURL(res.data);
       const a = document.createElement("a");
@@ -668,7 +683,18 @@ function ExportModal({ onClose }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl" data-testid="export-modal">
         <h3 className="flex items-center gap-2 font-display text-lg font-extrabold text-slate-900"><DownloadSimple size={20} className="text-[#357ABD]" /> Export Leads (Excel)</h3>
-        <p className="mt-1 text-xs text-slate-500">Downloads all pipeline lead fields within the selected date range. Leave dates empty to export everything.</p>
+        <p className="mt-1 text-xs text-slate-500">
+          {appliedCount > 0
+            ? `Exports the leads matching your current filters (${appliedCount} active). Adjust the date range below if needed.`
+            : "Downloads all pipeline lead fields within the selected date range. Leave dates empty to export everything."}
+        </p>
+        {appliedCount > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1" data-testid="export-active-filters">
+            {activeChips.map((f) => (
+              <span key={f.key} className="rounded-full bg-[#4A90E2]/10 px-2 py-0.5 text-[10px] font-bold text-[#357ABD]">{f.label}</span>
+            ))}
+          </div>
+        )}
         <div className="mt-4 grid grid-cols-2 gap-3">
           <div>
             <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">From</label>

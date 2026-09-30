@@ -392,11 +392,6 @@ export default function LeadDetail() {
                 const opts = (catalogs?.tag || []).filter((t) => t.active !== false && !(lead.tags || []).includes(t.id) && (tags || []).includes(t.name));
                 return opts.length ? <optgroup key={stage} label={stage}>{opts.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup> : null;
               })}
-              {(() => {
-                const mapped = new Set(Object.values(dispMap).flat());
-                const other = (catalogs?.tag || []).filter((t) => t.active !== false && !(lead.tags || []).includes(t.id) && !mapped.has(t.name));
-                return other.length ? <optgroup label="Other">{other.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup> : null;
-              })()}
             </select>
           </div>
 

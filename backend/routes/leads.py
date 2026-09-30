@@ -26,7 +26,7 @@ LIST_PROJECTION = {
     "source_lead": 1, "campaign_name": 1, "ads_platform": 1, "priority": 1, "active": 1,
     "probability": 1, "appointment_date": 1, "lost_reason_id": 1, "is_duplicate": 1, "duplicate_of": 1,
     "ozonetel_lead": 1, "in_pipeline": 1, "conversion_page": 1,
-    "utm_source": 1, "utm_medium": 1, "utm_campaign": 1,
+    "utm_source": 1, "utm_medium": 1, "utm_campaign": 1, "total_follow_ups": 1,
 }
 
 EDITABLE_FIELDS = {
@@ -60,7 +60,7 @@ def build_query(
     source_lead=None, campaign_name=None, ads_platform=None, city=None, state_name=None,
     active="true", date_from=None, date_to=None, follow_up=None, priority=None,
     follow_up_tag=None, lost_reason_id=None, bucket=None, duplicate=None, scope=None,
-    utm_source=None, utm_medium=None, utm_campaign=None,
+    utm_source=None, utm_medium=None, utm_campaign=None, min_followups=None,
     current_user=None,
 ):
     q = {}
@@ -132,6 +132,13 @@ def build_query(
         q["utm_medium"] = utm_medium
     if utm_campaign:
         q["utm_campaign"] = utm_campaign
+    if min_followups:
+        try:
+            _n = int(min_followups)
+            if _n > 0:
+                q["total_follow_ups"] = {"$gte": _n}
+        except (ValueError, TypeError):
+            pass
     if city:
         q["city"] = {"$regex": re.escape(city), "$options": "i"}
     if state_name:
@@ -192,7 +199,7 @@ def query_params_dep(
     bucket: Optional[str] = None, duplicate: Optional[str] = None,
     scope: Optional[str] = None,
     utm_source: Optional[str] = None, utm_medium: Optional[str] = None,
-    utm_campaign: Optional[str] = None,
+    utm_campaign: Optional[str] = None, min_followups: Optional[str] = None,
 ):
     return dict(
         search=search, stage_id=stage_id, lead_stage=lead_stage, tags=tags, user_id=user_id,
@@ -201,6 +208,7 @@ def query_params_dep(
         follow_up=follow_up, priority=priority, follow_up_tag=follow_up_tag, lost_reason_id=lost_reason_id,
         bucket=bucket, duplicate=duplicate, scope=scope,
         utm_source=utm_source, utm_medium=utm_medium, utm_campaign=utm_campaign,
+        min_followups=min_followups,
     )
 
 
@@ -783,7 +791,10 @@ async def bulk_action(body: BulkBody, user: dict = Depends(require_roles("admin"
 
 # ---------- Case 2: Follow-up entries (history with edit/delete) ----------
 async def _sync_lead_followup(lead_id: int):
-    """Keep the lead's follow_up_* fields pointed at the latest scheduled entry."""
+    """Keep the lead's follow_up_* fields pointed at the latest scheduled entry, and keep the
+    precomputed total_follow_ups counter (ALL follow-ups logged on the lead — the same number
+    shown as 'Total Follow-up' on the lead detail page) in sync for the list column + filter."""
+    total = await db.follow_ups.count_documents({"lead_id": lead_id}, maxTimeMS=5000)
     latest = await db.follow_ups.find(
         {"lead_id": lead_id, "follow_up_date": {"$gt": ""}}, {"_id": 0}
     ).sort("follow_up_date", -1).limit(1).max_time_ms(5000).to_list(1)
@@ -791,10 +802,12 @@ async def _sync_lead_followup(lead_id: int):
         f = latest[0]
         await db.leads.update_one({"id": lead_id}, {"$set": {
             "follow_up_date": f.get("follow_up_date"), "follow_up_time": f.get("follow_up_time"),
-            "follow_up_tag": f.get("follow_up_tag"), "follow_up_status": f.get("status")}})
+            "follow_up_tag": f.get("follow_up_tag"), "follow_up_status": f.get("status"),
+            "total_follow_ups": total}})
     else:
         await db.leads.update_one({"id": lead_id}, {"$set": {
-            "follow_up_date": None, "follow_up_time": None, "follow_up_tag": None, "follow_up_status": None}})
+            "follow_up_date": None, "follow_up_time": None, "follow_up_tag": None,
+            "follow_up_status": None, "total_follow_ups": total}})
 
 
 class FollowUpBody(BaseModel):
