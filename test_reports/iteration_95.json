@@ -1,0 +1,27 @@
+{
+  "summary": "Frontend UI verification of 3 feature requests: (1) Removed 'Other' optgroup in disposition select, (2) Excel export respects active on-screen filters, (3) new 'Total Follow-up' column & min_followups filter on Leads list + Follow-ups report. All flows verified end-to-end via Playwright against preview URL as admin.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "verified_flows": [
+    "Login as admin@homeivf.com succeeded; landed on /dashboard.",
+    "Leads /leads?scope=all&active=all: Columns menu shows 'Total Follow-up' toggle (data-testid=column-toggle-total_follow_ups). After enabling, a 'Total Follow-up' column renders in leads-table with numeric values.",
+    "filter-min-followups=3 -> exactly 1 row (Lead 600027, Total Follow-up 4). filter-min-followups=1 -> exactly 3 rows: Fallback Test (500210)=1, Mohd Faisal (133223)=1, Lead 600027=4. Matches expected preview dataset.",
+    "Export modal opens (data-testid=export-modal). export-active-filters chip section shows 'Min Follow-ups' and 'Status' chips (2 active). Download triggered GET /api/export/leads.xlsx?active=all&scope=all&min_followups=1&bucket=pipeline -> HTTP 200, content-type application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, file homeivf_leads_all.xlsx downloaded. No error toast.",
+    "/followups Overdue tab renders followups-table with columns including 'Total FU'. Cells followup-total-133223=1, followup-total-500210=1, followup-total-600027=4. followup-min-followups=2 narrows list to 1 row (600027); =5 narrows to 0 rows.",
+    "Lead detail /leads/600027 add-tag-select optgroups = ['Contact Attempt','Contacted','Converted','Closed']. NO 'Other' optgroup present (confirmed via DOM eval)."
+  ],
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": [],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (skipped per request)", "frontend": "100%"},
+  "test_credentials": "admin@homeivf.com / HomeIVF@2026",
+  "seed_data_creation": "None. No persistent data created; only transient filter/UI interactions.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All 3 feature areas (disposition Other removed, filtered Excel export, Total Follow-up column + min_followups filter on both Leads and Follow-ups pages) verified passing on preview. Preview DB has only 3 leads with follow-ups: 500210=1, 133223=1, 600027=4. Use scope=all&active=all on /leads and Overdue tab on /followups to see them."
+}
