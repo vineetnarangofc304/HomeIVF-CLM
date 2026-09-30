@@ -1,0 +1,30 @@
+{
+  "summary": "Iteration 94: verified (1) Admin → Users edit flow and (2) WhatsApp inbound media rendering + campaign/ad header + media serve endpoint. Backend pytest 5/5 passed (test_iter94_edit_user_and_wa_media.py). Frontend Playwright verified: Admin Users tab has edit-user-<id> links; clicking edit-user-8 (caller16@homeivf.com) opens edit-user-modal prefilled (name/email/role); saving 'Himani Sharma QA' updates the row after reload; PATCH /api/users/{id} persists (verified via GET /api/users). Reverted name back to 'Himani Sharma'. WhatsApp thread 'Demo Patient (media)' (channel 12265) shows wa-thread-source with wa-thread-campaign='📣 Campaign: Test Fund New' and wa-thread-ad='📣 Ad: IVF Consultation Offer'. Message thread renders wa-media-image-<id> (<a> wrapping <img>, loads 200 image/png), wa-media-audio-<id> (<audio controls>, loads 200 audio/ogg), wa-media-file-<id> (download link with 'blood_report.pdf'). All media URLs /api/whatsapp/media?path=..&auth=<token> returned HTTP 200 with correct content-types (image/png, audio/ogg, application/pdf).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "WhatsApp thread — Demo Patient (media)", "issues": ["Seeded image (report.png) is a 1x1 placeholder so the inline <img> renders at 1x1 px — functional but visually invisible. Consider seeding a larger sample PNG (e.g. 400x300) so the image bubble is visibly demonstrable in QA."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter94_edit_user_and_wa_media.py",
+    "/app/test_reports/iter94_wa_thread.png"
+  ],
+  "action_items": [
+    "Optional: replace seeded 1x1 report.png in channel 12265 demo with a larger sample image so the inline image bubble is visually verifiable in the demo thread."
+  ],
+  "critical_code_review_comments": [
+    "WhatsAppInbox.jsx L234: fallback download link block condition `m.media_type !== 'document' && m.media_type !== 'image'` will also render for audio/video types that already have players — adds a small 'Download <name>' link under audio/video which is fine but currently shows for any non-image/non-document (including unknown types). Minor UX polish, non-blocking.",
+    "Media URL exposes the JWT (access token) as query-string param `auth=` in HTML — visible in DOM and browser history. Consider moving auth to a signed short-lived URL or POSTing via fetch with Bearer header rendered to blob. Non-blocking for MVP."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter94_edit_user_and_wa_media.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "admin@homeivf.com / HomeIVF@2026; caller16@homeivf.com (edited then reverted)",
+  "seed_data_creation": "No new seed created; used existing channel 12265 'Demo Patient (media)' with 4 inbound messages (text + image report.png + voice-note.oga + blood_report.pdf).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iteration 94 covered admin user edit + WA inbound media. Backend tests are in /app/backend/tests/test_iter94_edit_user_and_wa_media.py. Media field on messages is `media_url` (already a /api/whatsapp/media?path=..-style path), `media_type` in {image,audio,video,document}, `media_name` filename, `mime_type` content-type. Channel object stringifies with 'Test Fund New' and 'IVF Consultation Offer' present. Auth token is passed via `?auth=` query param on media URLs.",
+  "rca of the issue": "N/A — no functional issues found."
+}
