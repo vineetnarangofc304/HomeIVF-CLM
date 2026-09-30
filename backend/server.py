@@ -568,6 +568,17 @@ async def _ensure_indexes():
                 logger.info(f"Backfilled owner_id on {n} WhatsApp channels")
     except Exception as e:
         logger.warning(f"channel owner backfill skipped: {str(e)[:160]}")
+    # Normalize CRM WhatsApp template status casing: earlier syncs stored Meta's "APPROVED"
+    # (uppercase), but the UI keys the approval flow, the green "Approved" badge and the
+    # per-template "Ad Messages" analytics box off lowercase "approved" — so synced templates
+    # silently lost those. Idempotent: only touches uppercase rows.
+    try:
+        r = await db.templates_whatsapp.update_many(
+            {"status": "APPROVED"}, {"$set": {"status": "approved"}})
+        if r.modified_count:
+            logger.info(f"Normalized {r.modified_count} WhatsApp template statuses APPROVED->approved")
+    except Exception as e:
+        logger.warning(f"template status normalize skipped: {str(e)[:160]}")
     logger.info("Index ensure pass complete")
 
 

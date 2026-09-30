@@ -40,7 +40,7 @@ export default function WaTemplateDetail() {
         user_access: data.user_access || "all",
         buttons: data.buttons || [],
         variables: seededVars,
-        status: data.status || "draft",
+        status: (data.status || "draft").toLowerCase(),
       });
       const { data: s } = await API.get(`/wa/template/${id}/summary`);
       setSummary(s);

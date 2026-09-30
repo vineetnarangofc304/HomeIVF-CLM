@@ -100,7 +100,7 @@ export default function Templates() {
               <div className="flex items-start justify-between gap-2">
                 <p className="text-sm font-bold text-slate-800">{t.name}</p>
                 <div className="flex shrink-0 gap-1">
-                  {t.status && <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold capitalize ${t.status === "approved" ? "bg-emerald-50 text-emerald-600" : "bg-amber-50 text-amber-600"}`}>{t.status}</span>}
+                  {t.status && <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold capitalize ${(t.status || "").toLowerCase() === "approved" ? "bg-emerald-50 text-emerald-600" : "bg-amber-50 text-amber-600"}`}>{(t.status || "").toLowerCase()}</span>}
                   {t.template_type && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500">{t.template_type}</span>}
                 </div>
               </div>

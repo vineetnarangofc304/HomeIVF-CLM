@@ -372,7 +372,7 @@ async def wa_templates_sync(user: dict = Depends(require_roles("admin", "manager
             display = nm if first_lang[nm] == lang else f"{nm} ({lang})"
         existing = await coll.find_one({"wa_template_name": nm, "lang": lang}, {"_id": 0, "id": 1, "variables": 1})
         if existing:
-            set_fields = {"wa_template_name": nm, "lang": lang, "category": cat, "status": "APPROVED",
+            set_fields = {"wa_template_name": nm, "lang": lang, "category": cat, "status": "approved",
                           "channel": "whatsapp", "template_type": "whatsapp", **meta}
             if not existing.get("variables") and meta["wa_body_var_count"]:
                 set_fields["variables"] = _seed_vars(meta["wa_body_var_count"])
@@ -382,7 +382,7 @@ async def wa_templates_sync(user: dict = Depends(require_roles("admin", "manager
             tid = await next_id("template_whatsapp")
             await coll.insert_one({
                 "id": tid, "name": display, "wa_template_name": nm, "lang": lang,
-                "category": cat, "status": "APPROVED", "channel": "whatsapp",
+                "category": cat, "status": "approved", "channel": "whatsapp",
                 "template_type": "whatsapp", "body": body, "active": True,
                 "source": "meta_sync", "created_at": now_utc_str(),
                 "header_type": _HDR_LABEL.get(meta["wa_header_format"], "None"),
