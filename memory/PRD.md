@@ -1,5 +1,11 @@
 # HomeIVF CRM — PRD
 
+## Feature (2026-09-30c) — Marketing campaign audience: "Lead created between" date range — DONE, curl-verified
+- **User ask (urgent):** add a date-range option when creating a WhatsApp/Email campaign on the Marketing tab, so campaigns can target leads created within a chosen window.
+- **Frontend (Marketing.jsx CampaignModal):** added "Lead created between (optional)" From/To date inputs (`campaign-date-from`, `campaign-date-to`) under Audience filters; wired `date_from`/`date_to` into the `audience()` payload and into the edit-mode init (persists on Save/Edit). From/To are mutually bounded (max/min).
+- **Backend (marketing.py):** added `date_from`, `date_to` to `AUDIENCE_KEYS` so `_audience_query` passes them to `build_query` (filters on lead `create_dt`); `_audience_desc` now shows "Created: … → …" on the campaign card.
+- **Verified via curl:** audience-count with no date = 120,020; with 2025-01-01→2025-01-31 = 5,962. Works for Preview audience size, Create, and Edit flows. **⚠️ Needs production redeploy to go live.**
+
 ## Feature + bug fixes (2026-09-30b) — Disposition 'Other' removed + filter-aware Excel export + Total-Follow-up column/filter — DONE, testing_agent-verified (iter95: frontend 100%, backend curl-verified)
 - **User asks (3):** (1) remove the unexpected **"Other"** category at the bottom of the "+ Add disposition tag…" dropdown on the lead page (enforce Admin-configured tags only); (2) the Leads **Excel export** was ignoring the active on-screen filters — make the download respect them; (3) surface the existing **"Total Follow-up"** count (shown on the lead detail Assignment card) as a **column + numeric filter** in both the Leads list and the Follow-ups report.
 - **Issue 1 (LeadDetail.jsx ~line 391):** deleted the `<optgroup label="Other">` block from `add-tag-select`; only the Admin `disposition_map` stage optgroups (Contact Attempt/Contacted/Converted/Closed) render now.

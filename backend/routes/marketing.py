@@ -16,7 +16,8 @@ router = APIRouter(prefix="/marketing", tags=["marketing"])
 
 MAX_SEND = 5000
 AUDIENCE_KEYS = ["search", "lead_stage", "tags", "user_id", "source_lead", "campaign_name",
-                 "ads_platform", "city", "state_name", "follow_up_tag", "priority", "active"]
+                 "ads_platform", "city", "state_name", "follow_up_tag", "priority", "active",
+                 "date_from", "date_to"]
 
 
 def _audience_query(audience: dict, user: dict) -> dict:
@@ -48,6 +49,9 @@ def _audience_desc(audience: dict) -> str:
         v = audience.get(k)
         if v not in (None, ""):
             parts.append(f"{label}: {v}")
+    df, dt = audience.get("date_from"), audience.get("date_to")
+    if df or dt:
+        parts.append(f"Created: {df or '…'} → {dt or '…'}")
     return " · ".join(parts) if parts else "All active leads"
 
 

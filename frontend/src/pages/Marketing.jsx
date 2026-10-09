@@ -215,7 +215,8 @@ function CampaignModal({ editing, onClose, onSaved }) {
     name: editing.name, channel: editing.channel, template_id: editing.template_id ? String(editing.template_id) : "",
     lead_stage: editing.audience?.lead_stage || "", source_lead: editing.audience?.source_lead || "",
     tags: editing.audience?.tags || "", city: editing.audience?.city || "", state_name: editing.audience?.state_name || "",
-  } : { name: "", channel: "whatsapp", template_id: "", lead_stage: "", source_lead: "", tags: "", city: "", state_name: "" };
+    date_from: editing.audience?.date_from || "", date_to: editing.audience?.date_to || "",
+  } : { name: "", channel: "whatsapp", template_id: "", lead_stage: "", source_lead: "", tags: "", city: "", state_name: "", date_from: "", date_to: "" };
   const [form, setForm] = useState(init);
   const [templates, setTemplates] = useState([]);
   const [count, setCount] = useState(null);
@@ -230,7 +231,7 @@ function CampaignModal({ editing, onClose, onSaved }) {
 
   const audience = () => {
     const a = { active: "true" };
-    ["lead_stage", "source_lead", "tags", "city", "state_name"].forEach((k) => { if (form[k]) a[k] = form[k]; });
+    ["lead_stage", "source_lead", "tags", "city", "state_name", "date_from", "date_to"].forEach((k) => { if (form[k]) a[k] = form[k]; });
     return a;
   };
 
@@ -295,6 +296,17 @@ function CampaignModal({ editing, onClose, onSaved }) {
               <option value="">Any tag</option>{tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
             <input className="hivf-input" placeholder="City" value={form.city} onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))} />
+          </div>
+          <p className="pt-1 text-[11px] font-semibold text-slate-400">Lead created between (optional)</p>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">From</label>
+              <input type="date" className="hivf-select mt-1 w-full" value={form.date_from} max={form.date_to || undefined} onChange={(e) => setForm((f) => ({ ...f, date_from: e.target.value }))} data-testid="campaign-date-from" />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">To</label>
+              <input type="date" className="hivf-select mt-1 w-full" value={form.date_to} min={form.date_from || undefined} onChange={(e) => setForm((f) => ({ ...f, date_to: e.target.value }))} data-testid="campaign-date-to" />
+            </div>
           </div>
           <button onClick={preview} disabled={saving} className="hivf-btn-secondary !py-1.5 text-xs" data-testid="campaign-preview-button"><Users size={14} /> Preview audience size</button>
           {count !== null && <p className="text-sm font-bold text-[#357ABD]" data-testid="campaign-audience-count">{count} recipients match this audience</p>}
