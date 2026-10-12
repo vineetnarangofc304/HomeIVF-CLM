@@ -1,6 +1,7 @@
 import re
 import secrets
 from typing import Optional
+from urllib.parse import urlparse, parse_qs
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -48,9 +49,18 @@ async def webhook_lead(token: str, request: Request):
         form = await request.form()
         payload = dict(form)
     if not isinstance(payload, dict):
-        raise HTTPException(status_code=400, detail="Invalid payload")
+        payload = {}
 
-    lower = {str(k).strip().lower().replace(" ", "_"): v for k, v in payload.items()}
+    # Attribution (UTMs) reaches us from a website / AI agent in one of THREE ways. We honour all
+    # three so UTMs are never silently dropped:
+    #   1) explicit fields in the POST body            -> utm_source=googleads
+    #   2) query params on the webhook URL itself       -> …/webhook/lead/TOKEN?utm_source=googleads&utm_medium=Youtube
+    #   3) embedded in the landing-page / referrer URL   -> page_url=https://homeivf.com/?utm_source=googleads&utm_medium=Youtube
+    # Body values take precedence over URL query params on conflicts.
+    query = dict(request.query_params)
+    merged = {**query, **payload}
+
+    lower = {str(k).strip().lower().replace(" ", "_"): v for k, v in merged.items()}
     data = {}
     for field, aliases in FIELD_ALIASES.items():
         for a in aliases:
@@ -67,6 +77,19 @@ async def webhook_lead(token: str, request: Request):
                 extras[d["key"]] = str(lower[a]).strip()
                 break
 
+    # (way 3) Parse utm_* out of ANY URL the site forwarded (landing page / referrer / page url),
+    # e.g. "https://homeivf.com/?utm_source=googleads&utm_medium=Youtube". Only fills gaps — never
+    # overwrites an explicit utm_* that was already sent.
+    _url_vals = [str(v) for v in lower.values() if isinstance(v, str) and "?" in v and "utm_" in v.lower()]
+    for _u in _url_vals:
+        try:
+            _qs = parse_qs(urlparse(_u).query)
+        except Exception:
+            continue
+        for _k in ("utm_source", "utm_medium", "utm_campaign"):
+            if not data.get(_k) and _qs.get(_k):
+                data[_k] = str(_qs[_k][0]).strip()
+
     # Fallback so the dedicated utm_* fields are populated no matter which key variant the site
     # used: mirror source/campaign from the ads_platform / campaign_name attribution fields when
     # a utm_* key wasn't sent verbatim (e.g. the form posts `platform` / `campaign`).
@@ -74,6 +97,16 @@ async def webhook_lead(token: str, request: Request):
         data["utm_source"] = data["ads_platform"]
     if not data.get("utm_campaign") and data.get("campaign_name"):
         data["utm_campaign"] = data["campaign_name"]
+
+    # Persist the raw payload + URL query + resolved UTMs on the webhook record so Admins can SEE
+    # exactly what each integration sends (Admin → Webhooks → "Last payload"). This ends the blind
+    # guessing whenever attribution looks wrong on a lead.
+    await db.webhooks.update_one({"id": hook["id"]}, {"$set": {
+        "last_payload": {k: (str(v)[:500] if v is not None else v) for k, v in lower.items()},
+        "last_query": {k: str(v)[:500] for k, v in query.items()},
+        "last_utm": {k: data.get(k) for k in ("utm_source", "utm_medium", "utm_campaign")},
+        "last_payload_at": now_utc_str(),
+    }})
 
     now = now_utc_str()
     phone_digits = re.sub(r"\D", "", data.get("phone") or "")[-10:]

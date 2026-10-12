@@ -749,6 +749,7 @@ function WebhooksTab() {
   const { catalogs } = useCatalogs();
   const [hooks, setHooks] = useState(null);
   const [name, setName] = useState("");
+  const [open, setOpen] = useState(null);
 
   const load = () => API.get("/webhooks").then(({ data }) => setHooks(data));
   useEffect(() => { load(); }, []);
@@ -774,15 +775,35 @@ function WebhooksTab() {
       </form>
       <div className="mt-4 space-y-2" data-testid="webhooks-list">
         {hooks.map((h) => (
-          <div key={h.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-100 p-3">
-            <div className="min-w-40">
-              <p className="text-sm font-bold text-slate-700">{h.name}</p>
-              <p className="text-[11px] text-slate-400">{h.hits || 0} leads captured · {h.active ? "active" : "disabled"}</p>
+          <div key={h.id} className="rounded-xl border border-slate-100 p-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="min-w-40">
+                <p className="text-sm font-bold text-slate-700">{h.name}</p>
+                <p className="text-[11px] text-slate-400">{h.hits || 0} leads captured · {h.active ? "active" : "disabled"}</p>
+              </div>
+              <code className="flex-1 truncate rounded-lg bg-slate-50 px-2 py-1.5 text-[11px] text-slate-600">{base}/api/webhook/lead/{h.token}</code>
+              <button title="Copy URL" onClick={() => { navigator.clipboard.writeText(`${base}/api/webhook/lead/${h.token}`); toast.success("Copied"); }} className="text-slate-400 hover:text-[#4A90E2]"><Copy size={16} /></button>
+              <button data-testid={`webhook-payload-${h.id}`} onClick={() => setOpen(open === h.id ? null : h.id)} className="text-xs font-bold text-[#357ABD]">{open === h.id ? "Hide payload" : "Last payload"}</button>
+              <button onClick={async () => { await API.patch(`/webhooks/${h.id}`, { active: !h.active }); load(); }} className="text-xs font-bold text-slate-400">{h.active ? "Disable" : "Enable"}</button>
+              <button onClick={async () => { if (window.confirm("Delete webhook?")) { await API.delete(`/webhooks/${h.id}`); load(); } }} className="text-slate-300 hover:text-rose-500"><Trash size={16} /></button>
             </div>
-            <code className="flex-1 truncate rounded-lg bg-slate-50 px-2 py-1.5 text-[11px] text-slate-600">{base}/api/webhook/lead/{h.token}</code>
-            <button title="Copy URL" onClick={() => { navigator.clipboard.writeText(`${base}/api/webhook/lead/${h.token}`); toast.success("Copied"); }} className="text-slate-400 hover:text-[#4A90E2]"><Copy size={16} /></button>
-            <button onClick={async () => { await API.patch(`/webhooks/${h.id}`, { active: !h.active }); load(); }} className="text-xs font-bold text-slate-400">{h.active ? "Disable" : "Enable"}</button>
-            <button onClick={async () => { if (window.confirm("Delete webhook?")) { await API.delete(`/webhooks/${h.id}`); load(); } }} className="text-slate-300 hover:text-rose-500"><Trash size={16} /></button>
+            {open === h.id && (
+              <div className="mt-3 rounded-lg bg-slate-900 p-3 text-[11px] leading-relaxed text-emerald-200" data-testid={`webhook-payload-view-${h.id}`}>
+                {h.last_payload_at ? (
+                  <>
+                    <p className="text-slate-400">Last received: <span className="text-emerald-300">{h.last_payload_at} UTC</span></p>
+                    <p className="mt-1 text-slate-400">Resolved UTMs: <span className="text-emerald-300">source={h.last_utm?.utm_source || "—"} · medium={h.last_utm?.utm_medium || "—"} · campaign={h.last_utm?.utm_campaign || "—"}</span></p>
+                    {h.last_query && Object.keys(h.last_query).length > 0 && (
+                      <p className="mt-1 text-slate-400">URL query params: <span className="text-amber-200">{JSON.stringify(h.last_query)}</span></p>
+                    )}
+                    <p className="mt-2 text-slate-400">Raw payload received:</p>
+                    <pre className="mt-1 overflow-x-auto whitespace-pre-wrap">{JSON.stringify(h.last_payload || {}, null, 2)}</pre>
+                  </>
+                ) : (
+                  <p className="text-slate-400">No payload received on this webhook yet. Send a test lead, then reopen this.</p>
+                )}
+              </div>
+            )}
           </div>
         ))}
         {hooks.length === 0 && <p className="py-6 text-center text-sm text-slate-400">No webhooks yet — create your first one above.</p>}
@@ -792,10 +813,11 @@ function WebhooksTab() {
         <h4 className="font-display text-sm font-extrabold text-slate-800">📘 Website / Google Ads Lead Form — Setup Guide</h4>
         <p className="mt-1 text-xs text-slate-500">Send a POST request (JSON or form-encoded) to your webhook URL above. These standard field names are auto-mapped:</p>
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {["name", "phone", "email", "city", "state", "gender", "male_age", "female_age", "query", "campaign_name", "ads_platform", "ads_name"].map((f) => (
+          {["name", "phone", "email", "city", "state", "gender", "male_age", "female_age", "query", "campaign_name", "ads_platform", "ads_name", "utm_source", "utm_medium", "utm_campaign", "page_url"].map((f) => (
             <code key={f} className="rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">{f}</code>
           ))}
         </div>
+        <p className="mt-3 text-xs text-slate-500"><b>UTM / attribution</b> is captured 3 ways: as body fields (<code className="text-[11px]">utm_source</code>…), as query params on the webhook URL itself (<code className="text-[11px]">…/webhook/lead/TOKEN?utm_source=googleads&utm_medium=Youtube</code>), or embedded in a forwarded <code className="text-[11px]">page_url</code> like <code className="text-[11px]">https://homeivf.com/?utm_source=googleads&utm_medium=Youtube</code>. Use <b>"Last payload"</b> above to see exactly what your site sends.</p>
         <p className="mt-3 text-xs text-slate-500">Any extra fields are saved under the lead's custom data. To map a specific extra field, create it in <b>Admin → Custom Fields</b> (matching the form field name).</p>
         <p className="mt-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">Sample HTML lead form</p>
         <pre className="mt-1 overflow-x-auto rounded-lg bg-slate-900 p-3 text-[11px] leading-relaxed text-emerald-200" data-testid="lead-form-sample">{`<form id="leadForm">
