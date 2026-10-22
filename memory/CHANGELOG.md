@@ -245,3 +245,11 @@ New lean leads index set (15): `id`(uniq), `{create_dt,id}`, `{user_id,create_dt
   needs a **REDEPLOY** to apply the index drop/rebuild + query changes.
 - A rare UNFILTERED sort on a non-indexed column (e.g. contact_name/city over all 120k) now
   fail-fasts with a clean 504 "please narrow the filters" instead of hanging — by design.
+
+
+## 2026-10-22 — Meta Conversions API
+- core/meta_capi.py (hashing, send, once-per-lead conversion, 7-day skip, fire-and-forget hooks)
+- routes/meta_capi.py: GET/PATCH /api/admin/meta-capi, POST /api/admin/meta-capi/test
+- Hooks: leads.py create/PATCH/bulk, webhooks.py, facebook.py, calls.py, utils._apply_actions
+- Frontend: components/MetaCapiTab.jsx + Admin tab "Meta CAPI"
+- Tested: iteration_96.json 100% backend + frontend

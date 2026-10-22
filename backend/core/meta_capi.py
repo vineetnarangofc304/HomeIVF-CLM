@@ -100,7 +100,8 @@ def build_user_data(lead: dict, cc: str) -> dict:
 def _event_time(ts: str = None) -> int:
     if ts:
         try:
-            return int(datetime.fromisoformat(ts.replace("Z", "+00:00")).replace(tzinfo=timezone.utc).timestamp())
+            dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+            return int((dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).timestamp())
         except ValueError:
             pass
     return int(time.time())
@@ -189,9 +190,15 @@ def _fire(coro):
     t.add_done_callback(_tasks.discard)
 
 
+async def _created_flow(lead: dict):
+    await track_lead_created(lead)
+    if lead.get("lead_stage"):
+        await track_conversion(lead)
+
+
 def on_lead_created(lead: dict):
     if is_configured():
-        _fire(track_lead_created({k: v for k, v in lead.items() if k != "_id"}))
+        _fire(_created_flow({k: v for k, v in lead.items() if k != "_id"}))
 
 
 def on_stage_changed(lead: dict):

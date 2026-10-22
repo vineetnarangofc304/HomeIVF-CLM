@@ -1,0 +1,19 @@
+{
+  "summary": "Meta CAPI integration tested on backend and frontend. Backend: 11/11 pytest pass. GET status (configured, dataset 669838999390412, token_set=true, test_code_set=false), PATCH rejects empty event/stage names with 400, phone code gets normalised, conversion_value can be set and cleared back to null, POST /test returns sent + fbtrace_id, unknown lead_id gives 404, caller gets 403 on GET/PATCH/POST. Frontend: Meta CAPI tab shows LIVE, the dataset, stats, the full config form (use-test-code is disabled) and the events table. Saving value 1234 persisted after reload, then it was cleared and saved as null. Send test showed the toast 'Meta received the test event ✓ (trace ...)' and added a new Test row with SENT. E2E: new lead 500269 (created via API, its lead event was SENT) was set to Converted in the UI and one Conversion row (HomeIVFCRMTest_Conversion) was SENT. Lead 500266 was moved Contacted -> Converted and no duplicate conversion row was created. The final config is still the safe preview names with no value.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_iter96_meta_capi.py", "/app/test_reports/pytest/pytest_iter96.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "create_lead (and webhook/FB inserts) only calls on_lead_created. A lead created directly with lead_stage == conversion_stage (or set to Converted by an on_create automation without going through _apply_actions) never sends a conversion. Consider also calling on_stage_changed(doc) after insert.",
+    "capi_converted_sent is set per lead no matter which conversion_stage is configured. If the admin later changes the conversion stage or event, leads converted earlier will never report again. This is probably intended, but should be documented.",
+    "_event_time uses .replace(tzinfo=utc), which gives the wrong time if create_date ever has a non-UTC offset. Use astimezone or check whether tzinfo is already set.",
+    "The test send toast lasts the default ~4s (fine). The stats_7d count leaves out test events but the table includes them. Fine, just noting it."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter96_meta_capi.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Created lead 500269 'TEST_Capi UI' (phone 9000011122) and converted it, which sent 1 lead and 1 conversion event under the preview custom names. Sent 3 HomeIVFCRMTest test events. Lead 500266 was re-toggled to Converted (no new event).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "These are live Meta calls. Keep the event names HomeIVFCRMTest_Lead / HomeIVFCRMTest_Conversion and keep conversion_value null. Leads 500266-500269 are already converted (capi_converted_sent=true)."
+}

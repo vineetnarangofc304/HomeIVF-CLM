@@ -866,3 +866,14 @@ Production: https://crm.homeivfmarketing.com (built in preview; redeploy to push
   "Server is busy" prod outages. Verified 35/35 (iteration_79). **Needs prod REDEPLOY to apply.**
 - ✅ DONE (P0): Same-Day Lead Merge for website webhook + Meta/Facebook ingestion
   (`check_duplicate_today`); same-day duplicate merges, cross-day creates a new lead.
+
+- ✅ DONE (P0, 2026-10-22): **Meta Conversions API (CAPI)** — server-side events to Meta dataset
+  669838999390412 (secrets META_CAPI_DATASET_ID / META_CAPI_ACCESS_TOKEN; optional META_CAPI_TEST_EVENT_CODE).
+  New lead (webhook / FB Lead Ads / manual / Ozonetel) -> "Lead" event; lead_stage -> "Converted"
+  (PATCH, bulk, automation, or created already Converted) -> "Purchase" event, ONCE per lead
+  (capi_converted_sent flag). SHA-256 hashed em/ph/fn/ln/ct/st/country/external_id + FB lead_id,
+  action_source system_generated, Graph v25.0. Fully configurable in Admin -> Meta CAPI (event names,
+  conversion stage, value/currency, +91 default, test-code routing), test button + event log
+  (capi_events). Verified iteration_96 (100% BE+FE). PREVIEW DB uses safe custom names
+  HomeIVFCRMTest_Lead/_Conversion; production uses defaults Lead/Purchase. Needs prod redeploy.
+- Backlog: Meta CAPI retry for failed events; optional per-lead conversion value (treatment amount).
