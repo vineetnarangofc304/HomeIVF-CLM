@@ -41,6 +41,7 @@ from routes import users as user_routes
 from routes import webhooks as webhook_routes
 from routes import whatsapp as whatsapp_routes
 from routes import wa_tracking as wa_tracking_routes
+from routes import meta_capi as meta_capi_routes
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -202,6 +203,7 @@ api.include_router(marketing_routes.router)
 api.include_router(ai_routes.router)
 api.include_router(gmail_routes.router)
 api.include_router(wa_tracking_routes.router)
+api.include_router(meta_capi_routes.router)
 
 
 @api.get("/health")
@@ -688,6 +690,7 @@ async def _seed_defaults():
     await db.counters.update_one({"_id": "call"}, {"$max": {"seq": 1}}, upsert=True)
     await db.status_logs.create_index([("user_id", 1), ("start", -1)])
     await db.status_logs.create_index("date")
+    await db.capi_events.create_index([("created_at", -1)])
 
     # Seed default lead stages / follow-up tags
     for i, name in enumerate(DEFAULT_LEAD_STAGES):

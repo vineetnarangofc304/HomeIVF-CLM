@@ -24,6 +24,7 @@ from pydantic import BaseModel
 
 from core.db import db, db_analytics
 from core.security import require_roles
+from core import meta_capi as capi
 from core.utils import log_message, next_id, now_utc_str, run_automations, to_ist_str, ist_date_parts, check_duplicate, check_duplicate_today, ensure_catalog, search_norm, pick_available_caller, pick_any_caller, queue_lead_for_assignment
 
 router = APIRouter(tags=["facebook"])
@@ -209,6 +210,7 @@ async def _map_and_create_lead(field_data: list, settings: dict, raw: dict, sour
         await log_message(lid, f"⚠️ Possible duplicate — same phone as lead #{dup['duplicate_of']}", subtype="comment")
     if run_autos:
         await run_automations("on_create", doc)
+    capi.on_lead_created(doc)
     doc.pop("_id", None)
     return doc
 

@@ -423,9 +423,13 @@ async def _apply_actions(rule: dict, lead: dict):
                         "created_at": now_utc_str(),
                     })
     if updates:
+        stage_moved = "lead_stage" in updates and updates["lead_stage"] != lead.get("lead_stage")
         await db.leads.update_one({"id": lead["id"]}, {"$set": updates})
         lead.update(updates)
         await log_message(lead["id"], f"Automation '{rule['name']}' applied: {', '.join(updates.keys())}")
+        if stage_moved:
+            from core import meta_capi
+            meta_capi.on_stage_changed({k: v for k, v in lead.items() if k != "_id"})
 
 
 

@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from core.db import db
 from core.security import get_current_user, require_roles, ensure_lead_edit
+from core import meta_capi as capi
 from core.utils import log_message, next_id, now_utc_str, run_automations, schedule_automations, to_ist_str, ist_date_parts, search_norm
 
 router = APIRouter(prefix="/calls", tags=["calls"])
@@ -101,6 +102,7 @@ async def _create_call_lead(phone: str, source_name: str, missed: bool = False, 
     # Run automations in the BACKGROUND so the Ozonetel CDR webhook returns immediately and
     # releases its pooled DB connection, instead of holding it during a WhatsApp/email send.
     schedule_automations("on_create", doc)
+    capi.on_lead_created(doc)
     doc.pop("_id", None)
     return doc
 

@@ -10,6 +10,7 @@ from core.db import db
 from core.security import require_roles
 from core.utils import log_message, next_id, now_utc_str, run_automations, to_ist_str, ist_date_parts, check_duplicate, check_duplicate_today, search_norm, ensure_catalog, pick_available_caller, pick_any_caller, queue_lead_for_assignment
 from routes.catalogs import bust_catalogs
+from core import meta_capi as capi
 
 router = APIRouter(tags=["webhooks"])
 
@@ -192,6 +193,7 @@ async def webhook_lead(token: str, request: Request):
     if dup["is_duplicate"]:
         await log_message(lid, f"⚠️ Same number as an earlier lead #{dup['duplicate_of']} (different day — kept as a new enquiry)", subtype="comment")
     await run_automations("on_create", doc)
+    capi.on_lead_created(doc)
     return {"ok": True, "lead_id": lid}
 
 

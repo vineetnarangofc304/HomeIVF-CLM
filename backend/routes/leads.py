@@ -15,6 +15,7 @@ from core.db import db, db_analytics
 from core.security import get_current_user, require_roles, ensure_lead_edit
 from core.utils import log_message, log_audit, next_id, now_utc_str, run_automations, to_ist_str, ist_date_parts, today_ist, check_duplicate, record_wa_outbound, search_norm, sync_channel_owner
 from core import whatsapp_cloud as wac
+from core import meta_capi as capi
 
 router = APIRouter(prefix="/leads", tags=["leads"])
 
@@ -448,6 +449,7 @@ async def create_lead(body: LeadCreate, user: dict = Depends(get_current_user)):
     if dup["is_duplicate"]:
         await log_message(lid, f"⚠️ Possible duplicate — same phone as lead #{dup['duplicate_of']}", author=user, subtype="comment")
     await run_automations("on_create", doc)
+    capi.on_lead_created(doc)
     doc.pop("_id", None)
     return doc
 
@@ -536,6 +538,8 @@ async def update_lead(lead_id: int, body: LeadUpdate, user: dict = Depends(get_c
                     ("lead_stage" in updates and updates["lead_stage"] != lead.get("lead_stage"))
     if stage_changed:
         await run_automations("on_stage_set", new_lead)
+    if "lead_stage" in updates and updates["lead_stage"] != lead.get("lead_stage"):
+        capi.on_stage_changed(new_lead)
     if "tags" in updates:
         added = list(set(updates["tags"] or []) - set(lead.get("tags") or []))
         if added:
@@ -770,7 +774,9 @@ async def bulk_action(body: BulkBody, user: dict = Depends(require_roles("admin"
     elif body.action == "set_stage":
         await db.leads.update_many(q, {"$set": {"stage_id": int(p["stage_id"])}})
     elif body.action == "set_lead_stage":
+        newly = await db.leads.distinct("id", {**q, "lead_stage": {"$ne": p["lead_stage"]}})
         await db.leads.update_many(q, {"$set": {"lead_stage": p["lead_stage"]}})
+        capi.on_bulk_stage_set(newly, p["lead_stage"])
     elif body.action == "archive":
         await db.leads.update_many(q, {"$set": {"active": False}})
     elif body.action == "restore":

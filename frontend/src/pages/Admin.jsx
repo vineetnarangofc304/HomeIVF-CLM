@@ -5,8 +5,9 @@ import { Plus, Trash, ArrowsClockwise, Copy, Phone, DotsSixVertical, FacebookLog
 import { API, apiErr, fmtDate } from "../lib/api";
 import { useAuth, useCatalogs, useCatalogMaps } from "../context/AuthContext";
 import { Spinner, TagChip } from "../components/Bits";
+import { MetaCapiTab } from "../components/MetaCapiTab";
 
-const TABS = ["Users", "Tags", "Dropdowns", "Custom Fields", "Webhooks", "Automations", "Assignment", "Attendance", "Telephony", "Facebook", "WhatsApp", "Email", "Duplicates", "System Health"];
+const TABS = ["Users", "Tags", "Dropdowns", "Custom Fields", "Webhooks", "Automations", "Assignment", "Attendance", "Telephony", "Facebook", "Meta CAPI", "WhatsApp", "Email", "Duplicates", "System Health"];
 
 export default function Admin() {
   const { user } = useAuth();
@@ -40,6 +41,7 @@ export default function Admin() {
         {tab === "Attendance" && <AttendanceTab />}
         {tab === "Telephony" && <TelephonyTab isAdmin={user.role === "admin"} />}
         {tab === "Facebook" && <FacebookTab isAdmin={user.role === "admin"} />}
+        {tab === "Meta CAPI" && <MetaCapiTab isAdmin={user.role === "admin"} />}
         {tab === "WhatsApp" && <WhatsAppTab isAdmin={user.role === "admin"} />}
         {tab === "Email" && <EmailTab isAdmin={user.role === "admin"} />}
         {tab === "Duplicates" && <DuplicatesTab />}
