@@ -191,8 +191,10 @@ async def send_test(lead: dict = None) -> dict:
     cfg = await get_config()
     sample = lead or {"id": 0, "email_from": "test@homeivf.com", "phone": "9999999999", "contact_name": "Test Lead",
                       "city": "Delhi", "country": "India"}
-    return await _send("test", sample, "HomeIVFCRMTest", f"test_{uuid.uuid4().hex[:12]}",
-                       {"note": "CRM connectivity test"}, cfg, force_test=True)
+    # With a Test Event Code, send a standard "Lead" (visible in Meta → Test events, never counted);
+    # without one, a harmless custom event that only validates the credentials.
+    name = "Lead" if _creds()["test_code"] else "HomeIVFCRMTest"
+    return await _send("test", sample, name, f"test_{uuid.uuid4().hex[:12]}", {}, cfg, force_test=True)
 
 
 def _fire(coro):

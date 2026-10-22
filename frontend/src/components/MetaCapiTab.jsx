@@ -90,7 +90,7 @@ function ConfigForm({ s, isAdmin, onSaved }) {
   );
 }
 
-function TestPanel({ onSent }) {
+function TestPanel({ onSent, testCodeSet }) {
   const [leadId, setLeadId] = useState("");
   const [busy, setBusy] = useState(false);
   const run = async () => {
@@ -105,7 +105,7 @@ function TestPanel({ onSent }) {
   return (
     <div className="mt-4 flex flex-wrap items-end gap-2 rounded-xl bg-[#4A90E2]/5 p-3">
       <div className="min-w-[200px] flex-1">
-        <Label>Send connectivity test (custom event "HomeIVFCRMTest") — optional lead #</Label>
+        <Label>{testCodeSet ? "Send test \"Lead\" — shows in Meta → Test events (not counted in ads) — optional lead #" : "Credentials check only (add a Test Event Code to see it in Meta → Test events) — optional lead #"}</Label>
         <input data-testid="capi-test-lead-id" className="hivf-input mt-1" placeholder="Leave blank for sample data" value={leadId} onChange={(e) => setLeadId(e.target.value.replace(/\D/g, ""))} />
       </div>
       <button onClick={run} disabled={busy} className="hivf-btn-secondary inline-flex items-center gap-1 !py-2" data-testid="capi-send-test">
@@ -172,7 +172,7 @@ export function MetaCapiTab({ isAdmin }) {
         </p>
         {s.configured ? <ConfigForm key={JSON.stringify(s.config)} s={s} isAdmin={isAdmin} onSaved={load} /> :
           <p className="mt-3 text-sm text-amber-600">Add the Meta Dataset ID and access token to start sending events.</p>}
-        {s.configured && isAdmin && <TestPanel onSent={load} />}
+        {s.configured && isAdmin && <TestPanel onSent={load} testCodeSet={s.test_code_set} />}
       </div>
       <EventLog rows={s.recent} onRefresh={load} isAdmin={isAdmin} />
     </div>

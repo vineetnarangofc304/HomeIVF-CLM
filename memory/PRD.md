@@ -883,3 +883,4 @@ Production: https://crm.homeivfmarketing.com (built in preview; redeploy to push
   /api/admin/meta-capi/resend/{lead_id} + "Resend" button on conversion rows (new event_id _r<ts>);
   removed source/UTM/stage from custom_data (Meta health-category data restrictions). Self-tested (curl + UI).
   USER TODO in prod: set Value → Save → Resend #572413/#572472; allowlist homeivf.com in Events Manager.
+- 2026-10-22: Meta filters custom-named events on this dataset (restricted health category), so preview test names (HomeIVFCRMTest*) never show in Meta. The Send test button now sends a standard test-only "Lead" when META_CAPI_TEST_EVENT_CODE is set (user skipped adding it; optional). Pending from user: check Settings > Manage event blocking for whether Purchase is blocked.
