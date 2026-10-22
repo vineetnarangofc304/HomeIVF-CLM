@@ -115,15 +115,32 @@ function TestPanel({ onSent, testCodeSet }) {
   );
 }
 
+const canResend = (r) => r.status !== "sent" || (r.value == null && !(r.event_id || "").includes("_r"));
+
+async function resendLead(leadId, onDone) {
+  if (!window.confirm(`Resend the conversion for lead #${leadId}? Only do this if Meta did not receive it (e.g. it was dropped for a missing value).`)) return;
+  try {
+    const { data } = await API.post(`/admin/meta-capi/resend/${leadId}`);
+    data?.status === "sent" ? toast.success(`Conversion for #${leadId} resent to Meta ✓`) : toast.error(data?.error || "Not sent", { duration: 10000 });
+    onDone();
+  } catch (e) { toast.error(apiErr(e), { duration: 10000 }); }
+}
+
+function ResendByLead({ onDone }) {
+  const [leadId, setLeadId] = useState("");
+  return (
+    <div className="mt-2 flex flex-wrap items-end gap-2 rounded-xl bg-amber-50/60 p-3">
+      <div className="min-w-[200px] flex-1">
+        <Label>Resend a conversion Meta dropped (e.g. sent before a value was set) — lead #</Label>
+        <input data-testid="capi-resend-lead-id" className="hivf-input mt-1" placeholder="e.g. 572472" value={leadId} onChange={(e) => setLeadId(e.target.value.replace(/\D/g, ""))} />
+      </div>
+      <button disabled={!leadId} onClick={() => resendLead(Number(leadId), onDone)} className="hivf-btn-secondary !py-2" data-testid="capi-resend-lead-btn">Resend conversion</button>
+    </div>
+  );
+}
+
 function EventLog({ rows, onRefresh, isAdmin }) {
-  const resend = async (leadId) => {
-    if (!window.confirm(`Resend the conversion for lead #${leadId}? Only do this if Meta did not receive it (e.g. it was dropped for a missing value).`)) return;
-    try {
-      const { data } = await API.post(`/admin/meta-capi/resend/${leadId}`);
-      data?.status === "sent" ? toast.success("Conversion resent to Meta ✓") : toast.error(data?.error || "Not sent");
-      onRefresh();
-    } catch (e) { toast.error(apiErr(e)); }
-  };
+  const resend = (leadId) => resendLead(leadId, onRefresh);
   return (
     <div className="hivf-card p-4">
       <div className="flex items-center gap-2">
@@ -145,7 +162,7 @@ function EventLog({ rows, onRefresh, isAdmin }) {
                 <td>{r.lead_id ? <a className="text-[#357ABD] hover:underline" href={`/leads/${r.lead_id}`}>#{r.lead_id}</a> : "—"}</td>
                 <td><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${r.status === "sent" ? "bg-emerald-50 text-emerald-600" : "bg-rose-50 text-rose-600"}`}>{r.status.toUpperCase()}</span></td>
                 <td className="max-w-[360px] truncate text-slate-500" title={r.error || ""}>{r.error || (r.match_keys || []).join(", ")}</td>
-                <td>{isAdmin && r.kind === "conversion" && r.lead_id && (
+                <td>{isAdmin && r.kind === "conversion" && r.lead_id && canResend(r) && (
                   <button onClick={() => resend(r.lead_id)} className="text-[11px] font-bold text-[#357ABD] hover:underline" data-testid={`capi-resend-${r.id}`}>Resend</button>
                 )}</td>
               </tr>
@@ -173,6 +190,7 @@ export function MetaCapiTab({ isAdmin }) {
         {s.configured ? <ConfigForm key={JSON.stringify(s.config)} s={s} isAdmin={isAdmin} onSaved={load} /> :
           <p className="mt-3 text-sm text-amber-600">Add the Meta Dataset ID and access token to start sending events.</p>}
         {s.configured && isAdmin && <TestPanel onSent={load} testCodeSet={s.test_code_set} />}
+        {s.configured && isAdmin && <ResendByLead onDone={load} />}
       </div>
       <EventLog rows={s.recent} onRefresh={load} isAdmin={isAdmin} />
     </div>

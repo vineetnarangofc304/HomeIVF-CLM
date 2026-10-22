@@ -73,7 +73,10 @@ async def capi_resend(lead_id: int, user: dict = Depends(require_roles("admin"))
         raise HTTPException(status_code=404, detail="Lead not found")
     cfg = await capi.get_config()
     if lead.get("lead_stage") != cfg["conversion_stage"]:
-        raise HTTPException(status_code=400, detail=f"Lead is not in the '{cfg['conversion_stage']}' stage")
+        raise HTTPException(status_code=400, detail=f"Lead #{lead_id} is not in the '{cfg['conversion_stage']}' stage (current: {lead.get('lead_stage') or 'none'}) — only converted leads can be sent")
+    last = await db.capi_events.find_one({"lead_id": lead_id, "kind": "conversion"}, {"_id": 0}, sort=[("created_at", -1)])
+    if last and last.get("status") == "sent" and (last.get("value") is not None or "_r" in (last.get("event_id") or "")):
+        raise HTTPException(status_code=400, detail=f"Meta already received the conversion for lead #{lead_id} — resending would count it twice")
     return await capi.resend_conversion(lead)
 
 

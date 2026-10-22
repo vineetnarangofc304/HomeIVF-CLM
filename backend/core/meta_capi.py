@@ -120,7 +120,7 @@ async def _send(kind: str, lead: dict, event_name: str, event_id: str, custom: d
     if use_test:
         payload["test_event_code"] = c["test_code"]
     rec = {"id": str(uuid.uuid4()), "kind": kind, "lead_id": lead.get("id"), "event_name": event_name,
-           "event_id": event_id, "test": use_test, "created_at": now_utc_str(),
+           "event_id": event_id, "test": use_test, "created_at": now_utc_str(), "value": custom.get("value"),
            "match_keys": sorted(k for k in event["user_data"])}
     try:
         async with httpx.AsyncClient(timeout=15) as client:
