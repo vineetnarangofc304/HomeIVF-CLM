@@ -66,6 +66,11 @@ function ConfigForm({ s, isAdmin, onSaved }) {
           <div className="w-24"><Label>Currency</Label>
             <input data-testid="capi-currency" className="hivf-input mt-1" disabled={!isAdmin} value={f.currency || ""} onChange={(e) => set("currency")(e.target.value.toUpperCase())} /></div>
         </div>
+        {(f.conversion_event_name || "").trim().toLowerCase() === "purchase" && !Number(f.conversion_value) && (
+          <p className="text-xs font-semibold text-rose-600" data-testid="capi-value-warning">
+            Meta ignores Purchase events without a value. Enter your average conversion amount (e.g. registration / OPD fee), or pick another event such as Schedule.
+          </p>
+        )}
       </div>
       <div className="space-y-3 rounded-xl border border-slate-100 p-3">
         <Toggle label="Also send an event for every NEW lead" checked={f.send_lead_event} onChange={set("send_lead_event")} testid="capi-send-lead-event" disabled={!isAdmin} />
@@ -110,7 +115,15 @@ function TestPanel({ onSent }) {
   );
 }
 
-function EventLog({ rows, onRefresh }) {
+function EventLog({ rows, onRefresh, isAdmin }) {
+  const resend = async (leadId) => {
+    if (!window.confirm(`Resend the conversion for lead #${leadId}? Only do this if Meta did not receive it (e.g. it was dropped for a missing value).`)) return;
+    try {
+      const { data } = await API.post(`/admin/meta-capi/resend/${leadId}`);
+      data?.status === "sent" ? toast.success("Conversion resent to Meta ✓") : toast.error(data?.error || "Not sent");
+      onRefresh();
+    } catch (e) { toast.error(apiErr(e)); }
+  };
   return (
     <div className="hivf-card p-4">
       <div className="flex items-center gap-2">
@@ -120,10 +133,10 @@ function EventLog({ rows, onRefresh }) {
       <div className="mt-2 overflow-x-auto">
         <table className="w-full text-left text-xs" data-testid="capi-events-table">
           <thead className="text-[10px] uppercase tracking-wider text-slate-400">
-            <tr><th className="py-1.5">Time (UTC)</th><th>Type</th><th>Event</th><th>Lead</th><th>Status</th><th>Match keys / detail</th></tr>
+            <tr><th className="py-1.5">Time (UTC)</th><th>Type</th><th>Event</th><th>Lead</th><th>Status</th><th>Match keys / detail</th><th></th></tr>
           </thead>
           <tbody>
-            {rows.length === 0 && <tr><td colSpan={6} className="py-4 text-center text-slate-400">No events sent yet</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={7} className="py-4 text-center text-slate-400">No events sent yet</td></tr>}
             {rows.map((r) => (
               <tr key={r.id} className="border-t border-slate-100" data-testid={`capi-event-${r.id}`}>
                 <td className="py-1.5 whitespace-nowrap">{r.created_at}</td>
@@ -132,6 +145,9 @@ function EventLog({ rows, onRefresh }) {
                 <td>{r.lead_id ? <a className="text-[#357ABD] hover:underline" href={`/leads/${r.lead_id}`}>#{r.lead_id}</a> : "—"}</td>
                 <td><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${r.status === "sent" ? "bg-emerald-50 text-emerald-600" : "bg-rose-50 text-rose-600"}`}>{r.status.toUpperCase()}</span></td>
                 <td className="max-w-[360px] truncate text-slate-500" title={r.error || ""}>{r.error || (r.match_keys || []).join(", ")}</td>
+                <td>{isAdmin && r.kind === "conversion" && r.lead_id && (
+                  <button onClick={() => resend(r.lead_id)} className="text-[11px] font-bold text-[#357ABD] hover:underline" data-testid={`capi-resend-${r.id}`}>Resend</button>
+                )}</td>
               </tr>
             ))}
           </tbody>
@@ -158,7 +174,7 @@ export function MetaCapiTab({ isAdmin }) {
           <p className="mt-3 text-sm text-amber-600">Add the Meta Dataset ID and access token to start sending events.</p>}
         {s.configured && isAdmin && <TestPanel onSent={load} />}
       </div>
-      <EventLog rows={s.recent} onRefresh={load} />
+      <EventLog rows={s.recent} onRefresh={load} isAdmin={isAdmin} />
     </div>
   );
 }

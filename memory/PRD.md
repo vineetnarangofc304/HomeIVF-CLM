@@ -877,3 +877,9 @@ Production: https://crm.homeivfmarketing.com (built in preview; redeploy to push
   (capi_events). Verified iteration_96 (100% BE+FE). PREVIEW DB uses safe custom names
   HomeIVFCRMTest_Lead/_Conversion; production uses defaults Lead/Purchase. Needs prod redeploy.
 - Backlog: Meta CAPI retry for failed events; optional per-lead conversion value (treatment amount).
+- ✅ DONE (2026-10-22): CAPI Purchase-value fix — Meta Diagnostics dropped server Purchase events with
+  no value. Now: PATCH /api/admin/meta-capi rejects Purchase without value (400); a conversion with
+  Purchase + no value is NOT sent, logged as failed with a clear reason; new POST
+  /api/admin/meta-capi/resend/{lead_id} + "Resend" button on conversion rows (new event_id _r<ts>);
+  removed source/UTM/stage from custom_data (Meta health-category data restrictions). Self-tested (curl + UI).
+  USER TODO in prod: set Value → Save → Resend #572413/#572472; allowlist homeivf.com in Events Manager.

@@ -60,8 +60,21 @@ async def capi_update(body: CapiConfig, user: dict = Depends(require_roles("admi
             upd[k] = upd[k].strip()
     if "phone_country_code" in upd:
         upd["phone_country_code"] = "".join(ch for ch in (upd["phone_country_code"] or "") if ch.isdigit())
+    if capi.needs_value({**(await capi.get_config()), **upd}):
+        raise HTTPException(status_code=400, detail="Meta ignores Purchase events without a value — enter a Value (e.g. your average conversion amount) or choose another event such as Schedule")
     await db.settings.update_one({"key": capi.SETTINGS_KEY}, {"$set": {**upd, "key": capi.SETTINGS_KEY}}, upsert=True)
     return await capi.get_config()
+
+
+@router.post("/resend/{lead_id}")
+async def capi_resend(lead_id: int, user: dict = Depends(require_roles("admin"))):
+    lead = await db.leads.find_one({"id": lead_id}, {"_id": 0}, max_time_ms=5000)
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    cfg = await capi.get_config()
+    if lead.get("lead_stage") != cfg["conversion_stage"]:
+        raise HTTPException(status_code=400, detail=f"Lead is not in the '{cfg['conversion_stage']}' stage")
+    return await capi.resend_conversion(lead)
 
 
 @router.post("/test")

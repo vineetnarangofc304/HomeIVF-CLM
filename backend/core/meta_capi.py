@@ -141,13 +141,6 @@ async def _send(kind: str, lead: dict, event_name: str, event_id: str, custom: d
     return rec
 
 
-def _attribution(lead: dict) -> dict:
-    out = {k: lead.get(k) for k in ("source_lead", "utm_source", "utm_medium", "utm_campaign") if lead.get(k)}
-    if lead.get("lead_stage"):
-        out["lead_stage"] = lead["lead_stage"]
-    return out
-
-
 async def track_lead_created(lead: dict):
     cfg = await get_config()
     if not (is_configured() and cfg["enabled"] and cfg["send_lead_event"]):
@@ -155,25 +148,43 @@ async def track_lead_created(lead: dict):
     et = _event_time(lead.get("create_date"))
     if time.time() - et > 7 * 86400:
         return  # Meta rejects events older than 7 days (e.g. historical backfills)
-    rec = await _send("lead", lead, cfg["lead_event_name"], f"lead_{lead['id']}", _attribution(lead), cfg, event_time=et)
+    rec = await _send("lead", lead, cfg["lead_event_name"], f"lead_{lead['id']}", {}, cfg, event_time=et)
     if rec["status"] == "sent":
         await db.leads.update_one({"id": lead["id"]}, {"$set": {"capi_lead_sent": True}})
 
 
-async def track_conversion(lead: dict):
+def needs_value(cfg: dict) -> bool:
+    return (cfg.get("conversion_event_name") or "").strip().lower() == "purchase" and not cfg.get("conversion_value")
+
+
+async def track_conversion(lead: dict, resend: bool = False) -> dict:
     cfg = await get_config()
     if not (is_configured() and cfg["enabled"]) or lead.get("lead_stage") != cfg["conversion_stage"]:
-        return
+        return None
     claimed = await db.leads.update_one({"id": lead["id"], "capi_converted_sent": {"$ne": True}},
                                         {"$set": {"capi_converted_sent": True}})
     if not claimed.modified_count:
-        return  # already reported once — never double-count a conversion
-    custom = _attribution(lead)
+        return None  # already reported once — never double-count a conversion
+    if needs_value(cfg):
+        rec = {"id": str(uuid.uuid4()), "kind": "conversion", "lead_id": lead["id"], "event_name": cfg["conversion_event_name"],
+               "status": "failed", "created_at": now_utc_str(), "test": False,
+               "error": "Not sent — Meta drops Purchase events without a value. Set a Value in Admin → Meta CAPI, then click Resend."}
+        await db.capi_events.insert_one(dict(rec))
+        await db.leads.update_one({"id": lead["id"]}, {"$set": {"capi_converted_sent": False}})
+        return rec
+    custom = {}
     if cfg.get("conversion_value") not in (None, ""):
         custom.update(value=float(cfg["conversion_value"]), currency=(cfg.get("currency") or "INR").upper())
-    rec = await _send("conversion", lead, cfg["conversion_event_name"], f"conv_{lead['id']}", custom, cfg)
+    event_id = f"conv_{lead['id']}" + (f"_r{int(time.time())}" if resend else "")
+    rec = await _send("conversion", lead, cfg["conversion_event_name"], event_id, custom, cfg)
     if rec["status"] != "sent":
         await db.leads.update_one({"id": lead["id"]}, {"$set": {"capi_converted_sent": False}})
+    return rec
+
+
+async def resend_conversion(lead: dict) -> dict:
+    await db.leads.update_one({"id": lead["id"]}, {"$set": {"capi_converted_sent": False}})
+    return await track_conversion(lead, resend=True)
 
 
 async def send_test(lead: dict = None) -> dict:

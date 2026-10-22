@@ -253,3 +253,11 @@ New lean leads index set (15): `id`(uniq), `{create_dt,id}`, `{user_id,create_dt
 - Hooks: leads.py create/PATCH/bulk, webhooks.py, facebook.py, calls.py, utils._apply_actions
 - Frontend: components/MetaCapiTab.jsx + Admin tab "Meta CAPI"
 - Tested: iteration_96.json 100% backend + frontend
+
+## 2026-10-22 — CAPI Purchase value guard + Resend
+- ✅ DONE (2026-10-22): CAPI Purchase-value fix — Meta Diagnostics dropped server Purchase events with
+  no value. Now: PATCH /api/admin/meta-capi rejects Purchase without value (400); a conversion with
+  Purchase + no value is NOT sent, logged as failed with a clear reason; new POST
+  /api/admin/meta-capi/resend/{lead_id} + "Resend" button on conversion rows (new event_id _r<ts>);
+  removed source/UTM/stage from custom_data (Meta health-category data restrictions). Self-tested (curl + UI).
+  USER TODO in prod: set Value → Save → Resend #572413/#572472; allowlist homeivf.com in Events Manager.
